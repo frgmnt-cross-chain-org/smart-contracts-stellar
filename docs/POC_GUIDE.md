@@ -18,7 +18,7 @@ Soroban contracts omit governance, strategy allocation, and the full fee engine.
 | Soroban (Stellar hub) | SEP-41 fUSD token, canonical vault accounting, mint/redeem controller |
 | EVM spoke | ERC-20 fUSD, `RemoteRouter` (deposit/GMP receive/redeem) |
 | Cross-chain transport | Mock CCTP v2, Mock Axelar Gateway |
-| Tests | 30 Soroban unit tests, 23 Foundry integration tests |
+| Tests | 167 Soroban unit tests across 10 crates (workspace-wide), 27 Foundry integration tests |
 
 ---
 
@@ -67,12 +67,14 @@ contracts/
 cargo test --workspace
 ```
 
-Expected output — all 30 tests passing across fusd-token and vault-accounting:
-
-```
-test result: ok. 12 passed; 0 failed  ← fusd-token
-test result: ok. 18 passed; 0 failed  ← vault-accounting
-```
+Expected output — `cargo test --workspace` now runs **167 passing tests, 0 failed**,
+across all 10 Soroban member crates in this repo's workspace: `fusd-token`,
+`vault-accounting`, `mint-redeem-controller`, `blend-adapter`, `allocation-manager`,
+`xycloans-adapter`, `defindex-adapter`, `vault-share-token`, `vault-share-controller`,
+and `vault-factory`. The PoC's own contract map below covers only the first three —
+the other seven belong to the strategy-allocation and vault-factory layers documented
+in `docs/ARCHITECTURE.md`, not the soft PoC scope of this document, but they are part
+of the same workspace and the same `cargo test --workspace` run.
 
 ---
 
@@ -92,7 +94,7 @@ forge test -vvv
 Expected output:
 
 ```
-Suite result: ok. 23 passed; 0 failed
+Suite result: ok. 27 passed; 0 failed
 ```
 
 ### Test coverage
@@ -104,7 +106,7 @@ Suite result: ok. 23 passed; 0 failed
 | `test_flowC_mintAuthReplayReverts` | Same `mintAuthId` on a second call reverts with `MintAuthAlreadyUsed` |
 | `test_flowC_expiredMintAuthReverts` | Past-expiry auth reverts with `MintAuthExpired` |
 | `test_flowC_unknownHubReverts` | Wrong Axelar source chain/address reverts with `UnknownHub` |
-| `test_flowC_unapprovedGmpReverts` | GMP call not validated by gateway reverts with `OnlyAxelarGateway` |
+| `test_flowC_unapprovedGmpReverts` | GMP call not validated by gateway reverts with `IAxelarExecutable.NotApprovedByGateway` (from the real inherited `AxelarExecutable` base) |
 | `test_fullRoundTrip` | Deposit → receive fUSD → redeem fUSD → USDC burn confirmed end-to-end |
 | `test_depositZeroReverts` | Zero-amount deposit reverts |
 | `test_redeemZeroReverts` | Zero-amount redeem reverts |
@@ -113,12 +115,29 @@ Suite result: ok. 23 passed; 0 failed
 | `test_fusd_*` | RemoteFusd unit checks (non-router can't mint/burn, decimals, immutability) |
 | `test_ackPayloadContainsMintAuthId` | MintExecuted ack encodes the correct mintAuthId |
 | `test_multipleUsersIndependent` | Two users can deposit/redeem without interference |
+| `test_receiveCctpRebalance_measuresRealBalanceDelta` | Router reserve top-up measured from the real USDC balance delta, not a declared amount |
+| `test_receiveCctpRebalance_emitsEventWithMeasuredDelta` | `CctpRebalanceReceived` event carries the measured delta |
+| `test_receiveCctpRebalance_isPermissionless` | Any caller may relay a valid CCTP rebalance attestation |
+| `test_receiveCctpRebalance_rejectsReplayedMessage` | Replaying the same message reverts (via the real transmitter's own consumed-message tracking) |
 
 ---
 
 ## ✅ Stellar Testnet Deployment
 
 All three Soroban contracts are live on Stellar testnet.
+
+> **What this section is, and isn't, evidence of.** Every transaction below is real
+> and was actually submitted to Stellar testnet — but every one of them exercises only
+> the **local (non-cross-chain)** flow: deposit, transfer, redeem (with fee), pause,
+> unpause. None of them calls `receive_cctp_settlement_v2`, `accept_spoke_burn`, or
+> `execute_gmp` against live Circle/Axelar testnet infrastructure, and no file in this
+> repository shows an actual submitted testnet transaction doing so. The "Real testnet
+> wiring: CCTP v2 + Axelar GMP" section further below documents real, verified contract
+> **interfaces** and real testnet **contract addresses** these functions can be pointed
+> at — that work is genuine and is the precondition for a cross-chain testnet run, but
+> it is not itself a cross-chain testnet run. No end-to-end CCTP/Axelar round trip has
+> been executed on testnet yet. See `docs/ARCHITECTURE.md` §9 for the fuller discussion
+> of this distinction.
 
 ### Contract Addresses
 
@@ -255,7 +274,7 @@ Final state:
 
 ## EVM Deployment (Base Sepolia)
 
-The EVM contracts compile and all 23 tests pass locally. On-chain deployment
+The EVM contracts compile and all 27 tests pass locally. On-chain deployment
 requires an EOA with Base Sepolia ETH.
 
 ### Deploy script
@@ -267,12 +286,14 @@ cd contracts/evm
 export PRIVATE_KEY=<your-key>
 export RPC_URL=https://sepolia.base.org
 
-# Base Sepolia contract addresses
+# Base Sepolia contract addresses — see "Real testnet wiring" below for the full,
+# verified reference table (CCTP v2 addresses are the same across all EVM testnets;
+# only the Axelar Gateway/GasService and USDC addresses are per-chain).
 USDC=0x036CbD53842c5426634e7929541eC2318f3dCF7e
-CCTP_MESSENGER=0x9f3B8679c73C2Fef8b59B4f3444d4e156fb70AA5
-CCTP_TRANSMITTER=0x7865fAfC2db2093669d92c0197ea5b5f45a5eb5
+CCTP_MESSENGER=0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA
+CCTP_TRANSMITTER=0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275
 AXELAR_GATEWAY=0xe432150cce91c13a887f7D836923d5597adD8E31
-AXELAR_GAS_SERVICE=0xbE406F0189A0B4cf3A05C286473D23791Dd44Cc
+AXELAR_GAS_SERVICE=0xbE406F0189A0B4cf3A05C286473D23791Dd44Cc6
 
 # 1. Deploy RemoteFusd with a predicted router address
 #    (use forge script or two-step deploy)
@@ -295,6 +316,185 @@ forge create src/RemoteRouter.sol:RemoteRouter \
 
 > **Note**: The `hubAxelarAddress` should be the actual Axelar-registered address for the
 > Stellar hub in production. The mock value above works with the local test suite.
+
+---
+
+## Real testnet wiring: CCTP v2 + Axelar GMP
+
+Beyond the mock-based PoC flows above, `mint-redeem-controller` and `RemoteRouter.sol`
+can now be pointed at the **real, deployed** Circle CCTP v2 and Axelar GMP contracts on
+testnet. This section is the single reference for every address/ID involved, what's
+genuinely real vs. still simulated, and the off-chain relayer piece that isn't (and was
+never meant to be) contract code.
+
+### Real upstream Solidity packages (EVM side)
+
+```bash
+cd contracts/evm
+forge install axelarnetwork/axelar-gmp-sdk-solidity   # pinned at tag v6.2.0
+forge install circlefin/evm-cctp-contracts             # reference/verification only, see below
+```
+
+`RemoteRouter.sol` imports `AxelarExecutable`/`IAxelarGateway`/`IAxelarGasService`
+directly from the first package (`^0.8.0` pragma, compatible with this project's
+`^0.8.24`). The second package is installed for byte-for-byte verification of
+`ICCTP.sol`'s hand-written interfaces but is **not** imported into any contract — every
+file in it is hard-pinned to exactly `pragma solidity 0.7.6`, which cannot be compiled
+together with `^0.8.24` files under any single solc version (see "What's still
+simulated/simplified, and why" below for the full explanation). `remappings.txt` pins
+`@openzeppelin/` and `forge-std/` to this project's own `lib/` copies explicitly, since
+`evm-cctp-contracts` vendors its own (partially uninitialized) nested copies of both
+that would otherwise collide with forge's auto-derived remapping table.
+
+### Contract address / ID reference table
+
+| Protocol | Chain | Contract | Address / ID |
+|----------|-------|----------|---------------|
+| CCTP v2 | Stellar testnet | `TokenMessengerMinter` | `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP` |
+| CCTP v2 | Stellar testnet | `MessageTransmitter` | `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` |
+| CCTP v2 | Stellar testnet | `CctpForwarder` (not used by this hub — see note below) | `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ` |
+| CCTP v2 | Ethereum Sepolia / Base Sepolia / Arbitrum Sepolia (same address, CREATE2) | `TokenMessengerV2` | `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA` |
+| CCTP v2 | Ethereum Sepolia / Base Sepolia / Arbitrum Sepolia (same address, CREATE2) | `MessageTransmitterV2` | `0xE737e5cEBEEBa77EFE34D4aa090756590b1CE275` |
+| Axelar GMP | Stellar testnet | Gateway | `CB2JYOOZPHO43R57TC5PXV22QICKIDC5NKRF62BZG2J6JYFUIQPIAYY3` |
+| Axelar GMP | Stellar testnet | GasService | `CCLZOCGHHC6F6JCZHEUP53LDQHRBPPCNRYXOVFZFS3O63OGRC47CKCGV` |
+| Axelar GMP | Base Sepolia (84532) | Gateway | `0xe432150cce91c13a887f7D836923d5597adD8E31` |
+| Axelar GMP | Base Sepolia (84532) | GasService | `0xbE406F0189A0B4cf3A05C286473D23791Dd44Cc6` |
+| Axelar GMP | Arbitrum Sepolia (421614) | Gateway | `0xe1cE95479C84e9809269227C7F8524aE051Ae77a` |
+| Axelar GMP | Arbitrum Sepolia (421614) | GasService | `0xbE406F0189A0B4cf3A05C286473D23791Dd44Cc6` (same as Base Sepolia) |
+
+### CCTP domain IDs (same on testnet and mainnet)
+
+| Chain | Domain |
+|-------|--------|
+| Ethereum (Sepolia) | 0 |
+| Arbitrum (Sepolia) | 3 |
+| Base (Sepolia) | 6 |
+| Stellar | 27 |
+
+### Circle Iris attestation API (off-chain relayer concern — not contract code)
+
+Neither side of the bridge can attest its own burn — a relayer/indexer bot must poll
+Circle's Iris API and submit the attestation to the destination chain:
+
+- Sandbox base URL: `https://iris-api-sandbox.circle.com`
+- Poll: `GET /v2/messages/{sourceDomain}?transactionHash={txHash}` every ≥5s, for up to
+  ~20 minutes (typical attestation latency).
+- Rate limit: 35 req/s; a `429` triggers a 5-minute block — back off accordingly, don't
+  retry in a tight loop.
+- Once the API returns an attestation, the bot submits `(message, attestation)` to:
+  - **Stellar-bound burns**: `MessageTransmitter.receive_message` (called internally by
+    `mint-redeem-controller::receive_cctp_settlement_v2`).
+  - **EVM-bound burns**: `MessageTransmitterV2.receiveMessage` (the EVM mirror of the
+    same call — not yet wired into `RemoteRouter.sol` in this PoC, since the hub-side
+    receive path was this task's focus; see "What's still simulated" below).
+
+This bot is **not built by this task** — it is explicitly an off-chain piece any real
+deployment needs. Nothing in the Soroban/Solidity contracts assumes it exists; they only
+assume *something* eventually calls their receive entry points with a valid attestation.
+
+### What's now genuinely real-testnet-capable
+
+- **Soroban `mint-redeem-controller::receive_cctp_settlement_v2`** — calls the real
+  `MessageTransmitter.receive_message` by address, then computes `net_received_6` from
+  the hub's own USDC SAC balance delta (not any relayer-supplied amount). Configure via
+  `set_cctp_message_transmitter(admin, address)` and `set_relayer`. **Known gap**: it
+  does not yet cross-check the CCTP message's `source_sender` against the registered
+  spoke's `ChainState.remote_router` for that chain — see `docs/ARCHITECTURE.md` §9 for
+  the full discussion.
+- **Soroban `mint-redeem-controller::accept_spoke_burn`** — now performs a real
+  `TokenMessengerMinter.deposit_for_burn` burn-and-send instead of just emitting an
+  intent event. Configure via `set_cctp_token_messenger(admin, address)`. Now gated to
+  the Relayer role (`auth_relayer`), not a bare `require_auth()`, since it moves real
+  USDC.
+- **Soroban `mint-redeem-controller::execute_gmp`** — new entry point that calls the
+  real Axelar Gateway's `validate_message` BEFORE decoding/trusting an inbound
+  `RemoteMintExecuted` ack payload (same CEI-before-trust discipline as
+  `RemoteRouter.sol::execute()`), then confirms the mint auth. Configure via
+  `set_axelar_gateway(admin, address)` and `set_spoke_axelar_config(admin, chain_id,
+  chain_name, router_address)`.
+- **Soroban remote-mint-auth send** (inside `receive_cctp_settlement` /
+  `receive_cctp_settlement_v2`'s remote branch) — calls the real Axelar Gateway's
+  `call_contract` with an ABI-encoding-compatible payload RemoteRouter.sol's `execute()`
+  can decode directly (`bytes4 msgType, bytes32 mintAuthId, address recipient,
+  uint256 amount, uint256 expiry`).
+- **EVM `ICCTP.sol` / `RemoteRouter.sol`** — `ITokenMessengerV2.depositForBurnWithHook`'s
+  interface previously declared a `returns (uint64 nonce)` that the real, deployed
+  `TokenMessengerV2` does not actually provide (confirmed against
+  `circlefin/evm-cctp-contracts`); every real on-chain call through that interface would
+  have reverted. Fixed — see `ICCTP.sol`'s doc comment on `ITokenMessengerV2` and
+  `RemoteRouter.sol`'s `nextLocalCctpNonce`.
+- **`RemoteRouter.sol` now inherits Axelar's own real `AxelarExecutable` base contract**
+  and imports its real `IAxelarGateway`/`IAxelarGasService` interfaces, from the official
+  `axelarnetwork/axelar-gmp-sdk-solidity` package (installed via
+  `forge install axelarnetwork/axelar-gmp-sdk-solidity`, pinned at tag `v6.2.0`), instead
+  of a hand-written copy of those three interfaces. `AxelarExecutable.execute()` now owns
+  the Gateway-validation step (`gateway().validateContractCall(...)`, reverting with its
+  own `NotApprovedByGateway` on failure); `RemoteRouter` only overrides the internal
+  `_execute(...)` hook for its own `MSG_REMOTE_MINT_AUTH`/`MSG_REMOTE_MINT_EXECUTED`
+  payload dispatch. The old hand-written `src/interfaces/IAxelarGateway.sol` was deleted.
+  `ICCTP.sol` stays hand-written (see "What's still simulated" below for exactly why —
+  it is a confirmed, unavoidable Solidity version lock, not a shortcut).
+- **Axelar `pay_gas` is now actually called from the Soroban side.** See
+  `mint-redeem-controller::pay_axelar_gas`, invoked from `send_remote_mint_auth_gmp`
+  before the matching `call_contract`, using the hub's own USDC SAC balance (`spender`/
+  `token.address` = this contract / its `usdc_sac`). Configure via
+  `set_axelar_gas_service(admin, address)` (mandatory — `pay_axelar_gas` panics with
+  "axelar gas service not set" otherwise) and optionally `set_gas_amount(admin,
+  amount_7)` (defaults to `DEFAULT_GAS_AMOUNT_7` = 0.1 USDC in the SAC's native
+  7-decimal units; set to 0 to explicitly opt out of gas prepayment).
+- **EVM-side CCTP receive is now wired into `RemoteRouter.sol`** via
+  `receiveCctpRebalance(bytes message, bytes attestation)`, which calls the real
+  `cctpTransmitter.receiveMessage(message, attestation)` and measures the router's own
+  USDC balance delta (never trusting a value decoded out of `message`) to replenish the
+  router's redeem-reserve — the real mechanism for what used to be only
+  test-pre-funded. Permissionless by design (mirrors CCTP's own
+  `destinationCaller = bytes32(0)` permissionless-relay model); see the function's doc
+  comment in `RemoteRouter.sol` for the full reasoning.
+
+### What's still simulated/simplified, and why
+
+- **No relayer bot is built.** Both sides' receive entry points are real, but nothing
+  calls them automatically — see the Iris polling section above.
+- **`RemoteRouter.sol`'s `depositAndBridge`/`burnRemoteFusdAndRedeem`** still call the
+  real `depositForBurnWithHook` for the actual burn, but their returned `cctpNonce` is
+  now a local PoC-only counter (`nextLocalCctpNonce`), not Circle's protocol nonce —
+  CCTP v2 doesn't return one. Kept this way (rather than removing the return value
+  entirely) specifically so `CrossChainFlow.t.sol`'s existing 27 mock-based tests keep
+  passing unchanged.
+- **`mint-redeem-controller::accept_spoke_burn`'s `RedeemStatus::BurnAcceptedSendFailed`
+  retry path is now unreachable from that call** — the real CCTP send is synchronous and
+  atomic with the rest of the function, so there is no partially-applied state to
+  recover from (the whole transaction reverts together). Kept as forward-compatible
+  plumbing, not removed.
+- **7th-decimal CCTP dust is retained, not swept.** `receive_cctp_settlement_v2` floors
+  the real USDC SAC balance delta to 6 decimals exactly like `deposit_usdc` does, but
+  (unlike `deposit_usdc`) there is no single depositor address to return the dust to, so
+  it simply stays in the contract's real SAC balance, untracked by `settled_idle_usdc_6`
+  — bounded at under 0.000001 USDC per settlement and strictly in the protocol's favor.
+- **`CctpForwarder` is not used.** The hub (`mint-redeem-controller`) is itself the
+  `mint_recipient` encoded in every inbound CCTP burn and already does its own internal
+  local-mint-vs-remote-mint-auth routing after receiving funds, so calling
+  `MessageTransmitter.receive_message` directly is simpler and sufficient —
+  `CctpForwarder` exists for the case where the literal CCTP recipient differs from the
+  final recipient, which doesn't apply here.
+- **`circlefin/evm-cctp-contracts` (the real CCTP v2 Solidity package) is installed
+  (`forge install circlefin/evm-cctp-contracts`) for reference/verification only — it is
+  NOT imported into `RemoteRouter.sol`.** Every file in that package, all the way down
+  (`TokenMessengerV2.sol`, `MessageTransmitterV2.sol`, `IMessageTransmitterV2.sol`, even
+  its interfaces) is hard-pinned to exactly `pragma solidity 0.7.6` — not a caret range,
+  the literal version. This project's own contracts are `pragma solidity ^0.8.24`, which
+  has zero version overlap with `0.7.6`; a Solidity file can only be compiled together
+  with files it imports if some single compiler version satisfies every pragma in that
+  import graph, and here none does (confirmed empirically: `forge build` with a direct
+  `import` of `evm-cctp-contracts/src/interfaces/v2/IMessageTransmitterV2.sol` fails with
+  "No solc version exists that matches the version requirement: =0.7.6" while the rest of
+  the project demands `^0.8.24`). This is a hard, structural incompatibility, not a
+  style choice — it is exactly why `ICCTP.sol` stays a hand-written interface, verified
+  signature-by-signature against that same real package's source rather than imported
+  from it. (By contrast, `axelarnetwork/axelar-gmp-sdk-solidity`'s interfaces are
+  `pragma solidity ^0.8.0`, which *is* compatible with `^0.8.24` — which is exactly why
+  `RemoteRouter.sol` now imports those for real; see "What's now genuinely
+  real-testnet-capable" above.)
 
 ---
 
@@ -436,8 +636,21 @@ If the invariant fails, the transaction panics — no state is committed.
 | Fast-credit insurance reserve | §10.4 |
 | Solana spoke | §11 |
 | Emergency pause / circuit breaker | §7.3 |
-| Full CCTP v2 message parsing | Circle CCTP v2 docs |
-| Axelar proof verification | Axelar GMP docs |
+| An off-chain CCTP relayer bot (polls Circle Iris, submits attestations) | "Real testnet wiring" above |
+| `RemoteRouter.sol`'s own `depositAndBridge`/`burnRemoteFusdAndRedeem` CCTP *nonce* return value is a local PoC counter, not Circle's protocol nonce | "What's still simulated" above |
+
+> Real CCTP v2 `receive_message`/`deposit_for_burn`/`receiveMessage` calls and real
+> Axelar GMP `call_contract`/`validate_message`/`validateContractCall`/`pay_gas`/
+> `payNativeGasForContractCall` calls are now wired against the actual deployed
+> contracts (or, on the EVM side, the actual real upstream Solidity interfaces — see
+> "Real testnet wiring: CCTP v2 + Axelar GMP" above) on **both the Stellar hub and the
+> EVM spoke**. This describes the *code paths and interfaces* being real and
+> testnet-addressable, not an actual executed transaction — see the note at the top of
+> "Stellar Testnet Deployment" above: no cross-chain CCTP/Axelar round trip has been
+> relayed on live testnet infrastructure yet. Only the off-chain relayer bot remains out
+> of scope as a missing *component* — nothing in either contract assumes it exists;
+> they only assume *something* eventually calls their receive entry points with a valid
+> attestation/approval.
 
 ---
 

@@ -422,6 +422,15 @@ Add `redeem_window_ledgers: u32` to `GlobalState`.
 
 ## 7. Core Contracts On Stellar
 
+Note: this section specifies the original fUSD-specific contracts only. A separate,
+later generalization adds a multi-vault layer — `vault-factory` (admin-gated deployment
+of a fresh `vault-share-token` + `vault-accounting` + `vault-share-controller` +
+`allocation-manager` set per vault), `vault-share-token` (NAV-per-share accounting, a
+genuinely different model from `FusdToken`'s fixed 1:1 peg), and `vault-share-controller`
+(deposit/redeem entry point that snapshots NAV before each operation). See
+`docs/VAULT_FACTORY_ARCHITECTURE.md` and `docs/ARCHITECTURE.md` §6/§7/§10.2 for that
+design; it is out of scope for this document.
+
 ### 7.1 `FusdToken`
 
 Purpose:
@@ -756,16 +765,33 @@ pub trait MintRedeemController {
         // amount_6 removed: do NOT accept from relayer. Compute internally via balance delta.
         // See §10.2A. cctp_message_amount_6 is only available via the Circle-attested message.
     );
-    // Implementation status (2026-09-02): `mint-redeem-controller`'s current
-    // `receive_cctp_settlement` still accepts a `mock_net_received_6` parameter
-    // directly — the balance-delta computation this trait describes requires a real
-    // Stellar CCTP `receive_message` integration this repo does not yet vendor. What
-    // IS implemented: the function is gated to a single admin-appointed `Relayer`
-    // address (`set_relayer`) rather than being fully permissionless, closing the
-    // "anyone can mint themselves fUSD" path that existed once the local-mint
-    // recipient became caller-directable. Do not treat the credited amount as
-    // trustworthy until the real balance-delta computation this trait specifies is
-    // implemented.
+    // Implementation status (2026-11-15): `mint-redeem-controller` now implements this
+    // trait's balance-delta computation for real via `receive_cctp_settlement_v2`, which
+    // calls the real Stellar CCTP `MessageTransmitter.receive_message` interface and
+    // credits `net_received_6` as the measured `usdc_sac.balance(after) - balance(before)`
+    // around that call — not a caller-supplied amount. `accept_spoke_burn` likewise calls
+    // the real `TokenMessengerMinter.deposit_for_burn` interface for outbound CCTP sends.
+    // Both are gated to a single admin-appointed `Relayer` address (`set_relayer`).
+    // The original `receive_cctp_settlement` above (accepting a caller-supplied
+    // `mock_net_received_6`) still exists in the code for backward compatibility with
+    // older tests/call sites, but `receive_cctp_settlement_v2` is the recommended path —
+    // do not treat `receive_cctp_settlement`'s credited amount as trustworthy.
+    //
+    // Known gap: `receive_cctp_settlement_v2` does not yet cross-check the CCTP
+    // message's `source_sender` against the registered spoke's `ChainState.remote_router`
+    // for that chain — i.e. it does not yet distinguish Circle's TokenMessenger sender
+    // identity from Frgmnt's own authenticated source-application sender. This is a
+    // real, currently open gap in settlement authorization, not yet closed.
+    //
+    // Scope of what is verified vs. executed: this is tested against local mock CCTP/
+    // Axelar contracts that correctly implement the real, verified interfaces. No file in
+    // this repository shows an actual submitted testnet transaction exercising
+    // `receive_cctp_settlement_v2`, `accept_spoke_burn`, or `execute_gmp` against Circle's
+    // or Axelar's real testnet infrastructure. Separately, `fusd-token`, `vault-accounting`,
+    // and `mint-redeem-controller` have been genuinely deployed to Stellar testnet with
+    // real submitted transactions (see `docs/POC_GUIDE.md`) — but those transactions
+    // exercise only the local (non-cross-chain) deposit/redeem/pause flow, not a
+    // cross-chain CCTP/Axelar round trip.
 
     fn redeem_remote(
         e: Env,
@@ -1241,18 +1267,26 @@ Lending policy:
 
 ## 8. Stellar Strategy Adapters
 
-**Status (2026-09-02):** Blend V2's backstop (the Comet AMM BLND-USDC pool) was exploited
-on 2026-08-22 and cannot be repaired; Blend V2 is being wound down protocol-wide, and the
-Stellar Community Fund has withdrawn Blend from its Integration Track. `blend-adapter`
-(§8.1) is **not an active integration** — its code is retained (it is generic across
-Blend pool versions and nothing is deployed against it) purely so a future, independently
-audited Blend V3 can be evaluated later without a rewrite. It must not be registered with
-`AllocationManager` against a live Blend V1/V2 pool. The active strategy adapters are
-`xycloans-adapter` (§8.2) and `defindex-adapter` (§8.3), chosen specifically because
-neither depends on a price oracle or an undercollateralized-borrow/liquidation surface —
-the two failure modes behind both Stellar DeFi incidents in 2026 (the YieldBlox Reflector
-oracle manipulation in February, and the Comet accounting-bug exploit in August, which
-used a flash loan sourced from a Blend pool to drain Comet's BLND-USDC reserve).
+**Status (2026-09-03, supersedes 2026-09-02):** Blend V2's backstop (the Comet AMM
+BLND-USDC pool) was exploited on 2026-08-22 and cannot be repaired; Blend V2 is being
+wound down protocol-wide, and the Stellar Community Fund has withdrawn Blend from its
+Integration Track. `blend-adapter` (§8.1) is **not an active integration** — its code is
+retained (it is generic across Blend pool versions and nothing is deployed against it)
+purely so a future, independently audited Blend V3 can be evaluated later without a
+rewrite. It must not be registered with `AllocationManager` against a live Blend V1/V2
+pool.
+
+`xycloans-adapter` (§8.2) and `defindex-adapter` (§8.3) were built as Blend's intended
+replacements, chosen specifically because neither depends on a price oracle or an
+undercollateralized-borrow/liquidation surface — the two failure modes behind both
+Stellar DeFi incidents in 2026 (the YieldBlox Reflector oracle manipulation in February,
+and the Comet accounting-bug exploit in August). **A mainnet activity check on 2026-09-03
+(§8.7) found neither currently has a live pool/vault this protocol should register
+against**: xycLoans' only discoverable mainnet pool is inactive, and every live deFindex
+vault currently routes through Blend internally — registering either today would either
+sit idle or silently reintroduce Blend exposure. Both adapters remain built, fully
+tested, and ready to register the moment a genuinely independent live target exists; see
+§8.7 for the evidence and the recommended interim posture (idle-USDC backing only).
 
 ### 8.1 Blend Adapter — retained, not active (see status note above)
 
@@ -1310,7 +1344,7 @@ Withdraw:
 - If Blend liquidity is insufficient, return partial only if caller explicitly requested emergency mode.
 - Normal withdraw must either satisfy `min_out` or trap.
 
-### 8.2 xycLoans Adapter (active — implemented in `xycloans-adapter`)
+### 8.2 xycLoans Adapter (built, tested — not currently registered; see §8.7)
 
 Purpose:
 
@@ -1376,7 +1410,7 @@ Withdraw:
 - The realized amount is always the token balance delta measured immediately around the
   pool call, never the pool's return value or the requested amount.
 
-### 8.3 deFindex Adapter (active — implemented in `defindex-adapter`)
+### 8.3 deFindex Adapter (built, tested — not currently registered; see §8.7)
 
 Purpose:
 
@@ -1489,6 +1523,11 @@ trade-offs that were reviewed and documented rather than code-patched:
   cross-check that an adapter's `asset()` matches the hub's actual USDC SAC address
   (added in this audit pass), which catches a wrong-token misconfiguration but not a
   correct-token-wrong-decimals one.
+- **`register_strategy`'s asset cross-check runs only once, at registration time.**
+  There is no on-chain re-validation if the adapter's own governance later repoints the
+  adapter at a different underlying venue after it has already been registered with
+  `AllocationManager`. A correctly-registered adapter that is later reconfigured out of
+  band would not be automatically caught by this contract.
 - **`VaultAccounting.report_strategy_value` is not bounded by a strategy's
   `debt_ceiling_6`**, by design — the ceiling caps how much new principal
   `move_idle_to_strategy` may *deploy*, not how large a position's *value* may grow from
@@ -1543,6 +1582,44 @@ source, actually deployed and called on-chain:
   "Build reproducibility"). This is exactly the kind of gap that only surfaces by
   actually deploying, which is why this verification pass was worth doing beyond the
   existing mock-based test suites.
+
+### 8.7 Mainnet Activity Verification (2026-09-03)
+
+Following the testnet interface verification in §8.6, both adapters' intended target
+protocols were checked against **Stellar mainnet**, not testnet, to answer a different
+question: not "does the interface match" but "does a real, safe, currently-live target
+exist to register." It does not, for either one, as of this date:
+
+- **xycLoans is effectively abandoned on mainnet.** The only discoverable mainnet pool
+  (`CBV4OSTRMD2IJJYX3XRNIIVCNA5B2ZLHQMUEUJSKLAH45ONANQ2QV7QN`) has 103 lifetime events
+  going back to March 2024, a balance in the low hundreds of dollars, zero events
+  anywhere in the retained Soroban RPC `getEvents` window, and no visible team activity
+  since mid-2024. Registering `xycloans-adapter` against it would deploy protocol funds
+  into a pool with no meaningful liquidity or activity to generate the flash-loan fee
+  yield §8.2 describes.
+- **deFindex is real and growing, but every live vault is currently Blend-backed.**
+  Mainnet TVL is genuinely up ($20M, from $1.4M ~90 days prior). However, querying
+  deFindex's own `/strategies` API and independently cross-checking five live USDC/EURC
+  vaults directly on-chain (`stellar contract invoke ... get_assets` against each vault)
+  confirmed that **100% of currently-deployed deFindex strategies route through Blend**
+  (`usdc_blend_autocompound_fixed`, `usdc_blend_autocompound_yieldblox` — the same pool
+  oracle-manipulated in the February incident — plus EURC/XLM/Etherfuse Blend variants).
+  No Soroswap, xycLoans, `fixed_apr`, or `hodl` strategy is live on mainnet today, despite
+  those strategy types existing in deFindex's own source tree. §8.3's stated governance
+  responsibility — "confirming out-of-band, before registering a vault address, that it
+  does not route to Blend" — currently has **no vault that passes this check**.
+  Registering `defindex-adapter` against any real vault available today would silently
+  reintroduce Blend exposure by indirection, defeating the purpose of replacing Blend at
+  all.
+
+**Consequence:** neither adapter should be registered with `AllocationManager` against a
+live pool/vault at this time. The recommended interim posture is the same one this repo
+already supports without either adapter: back fUSD entirely from idle Stellar USDC
+(`required_reserve_bps` effectively 100%, `total_strategy_value_6 == 0`), and periodically
+re-run this check — via deFindex's `/strategies` API and a mainnet `getEvents` sweep for
+xycLoans — to detect the moment either protocol produces a genuinely independent,
+active, live target. Both adapters' code, tests, and testnet-verified interfaces (§8.6)
+are unaffected by this finding and require no rework to register once that day comes.
 
 ## 9. Remote Chain Contracts
 
@@ -1651,6 +1728,16 @@ hub -> verifies router, vault, token, route, cap, nonce, and amount
 hub -> records accepted spoke escrow and creates mint allowance
 hub -> consumes mint allowance for local Stellar mint or bounded remote mint authorization
 ```
+
+Implementation note (2026-11-15): `RemoteRouter.sol` now genuinely inherits Axelar's real
+upstream `AxelarExecutable` base contract (from `axelarnetwork/axelar-gmp-sdk-solidity`, a
+real `forge` dependency) rather than hand-rolling Gateway validation itself — the real
+base contract validates every inbound GMP call before `_execute` runs. `ICCTP.sol`
+remains a hand-written, source-verified interface, as a deliberate choice: Circle's real
+CCTP contracts are hard-pinned to Solidity `0.7.6`, which has zero version overlap with
+this project's `0.8.24` (confirmed by an actual failed compile attempt importing them
+directly), so a hand-written interface is the only option, not an unexplained
+inconsistency.
 
 Important:
 
@@ -2104,6 +2191,13 @@ Security checks:
 - fast/confirmed settlement can only increase `pending_fast_credit_6` and never `mint_allowance_6` unless the amount is covered by explicit fast-credit insurance reserve and governance-enabled caps,
 - local or remote fUSD minting consumes `mint_allowance_6`,
 - strategy reports cannot be netted against failed or missing CCTP settlements.
+
+Known gap (2026-11-15): "source sender/router is allowlisted" above is the specified
+requirement, but the current `receive_cctp_settlement_v2` implementation does not yet
+cross-check the CCTP message's `source_sender` against the registered spoke's
+`ChainState.remote_router` for that chain. This is the distinction between Circle's
+TokenMessenger sender identity and Frgmnt's own authenticated source-application sender —
+closing it is required before this check can be considered enforced, not just specified.
 
 ### 10.4 Spoke-Local Collateral Settlement
 
