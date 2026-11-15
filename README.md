@@ -18,21 +18,35 @@ Frgmnt's work on this problem has moved through three stages:
    **sfUSD**, its yield-bearing staking counterpart — to validate investment-strategy
    and financial-operations design in a live EVM environment. That work lives in its
    own repository and is out of scope here.
-2. **This repository, Stellar-centered proof of concept.** An fUSD-style
-   single-stablecoin hub-and-spoke system: a Soroban accounting hub on Stellar, EVM
-   spoke contracts, USDC settlement via Circle's CCTP v2, and cross-chain
-   authorization via Axelar GMP. This PoC exists to prove the cross-chain settlement
-   and accounting primitives — balance-delta-verified deposits, replay-safe mint
-   authorizations, a hub-side solvency invariant — on real infrastructure before
-   generalizing them.
+2. **This repository, built first as a single reference vault to prove the
+   primitives.** Before this repository could generalize to an open multi-vault
+   layer, it had to prove that cross-chain settlement and accounting could be made
+   solvency-safe on real infrastructure. **fUSD — a fixed 1:1-peg stablecoin
+   hub-and-spoke system (Soroban accounting hub on Stellar, EVM spoke contracts, USDC
+   settlement via Circle's CCTP v2, cross-chain authorization via Axelar GMP) — is
+   this repository's reference vault**, built and testnet-deployed to prove exactly
+   those primitives: balance-delta-verified deposits, replay-safe mint
+   authorizations, a hub-side solvency invariant. It is one concrete, fully worked
+   example that the underlying infrastructure holds up on real infrastructure — not
+   the subject of this repository, and not a vault produced by the general
+   infrastructure described next.
 3. **Target infrastructure, now under active construction in this repository.** An
-   open multi-vault layer: independent, manager-created investment vaults, each with
-   its own custody, accounting, investor ownership (NAV-per-share, not a 1:1 peg),
-   governance, and risk controls — with Stellar coordinating cross-chain
-   subscriptions and redemptions as the canonical ledger, and EVM chains serving as
-   external liquidity sources and supported execution environments. Stellar is the
-   canonical ownership record; an EVM-side deposit receipt is not an alternative
-   ledger, it is an input into Stellar's own accounting.
+   open multi-vault layer that generalizes the primitives fUSD proved out: independent,
+   manager-created investment vaults, each with its own custody, accounting, investor
+   ownership (NAV-per-share, not a 1:1 peg), governance, and risk controls — with
+   Stellar coordinating cross-chain subscriptions and redemptions as the canonical
+   ledger, and EVM chains serving as external liquidity sources and supported
+   execution environments. Stellar is the canonical ownership record; an EVM-side
+   deposit receipt is not an alternative ledger, it is an input into Stellar's own
+   accounting.
+
+**fUSD and the general vault layer are two different, non-interchangeable contract
+sets.** fUSD predates `vault-factory` and is not one of its deployments: it uses its
+own fixed-peg mint/burn accounting (`fusd-token`), not `vault-share-token`, the
+NAV-per-share template `vault-factory` wires into every new vault it creates. Both
+share the same underlying `vault-accounting` hub and solvency invariant — fUSD is
+this repository's reference vault for that hub, not an example of what the factory
+outputs.
 
 The architecture is its own thing: open vault creation via an on-chain factory,
 role-gated multi-venue strategy execution through a shared adapter interface (not
@@ -65,35 +79,35 @@ The target lifecycle a vault goes through, end to end:
 ```mermaid
 sequenceDiagram
     participant M as Vault Manager
-    participant F as vault-factory (Stellar)
+    participant F as vault-factory on Stellar
     participant I as Investor
-    participant E as EVM Spoke (RemoteRouter)
-    participant H as Stellar Hub (VaultAccounting + ShareController)
+    participant E as EVM Spoke RemoteRouter
+    participant H as Stellar Hub Accounting and Controller
     participant A as Strategy Adapter
 
     M->>F: create_vault(name, config)
-    F->>H: deploy + wire VaultAccounting, ShareController, ShareToken, AllocationManager
-    Note over F,H: Implemented — vault-factory deploys by WASM hash, no cross-crate coupling
+    F->>H: deploy and wire VaultAccounting, ShareController, ShareToken, AllocationManager
+    Note over F,H: Implemented. vault-factory deploys by WASM hash, no cross-crate coupling
 
-    I->>E: depositAndBridge(USDC) — on a supported EVM network
-    E->>H: CCTP v2 burn → settlement
-    H->>H: record_inbound_settlement (real balance-delta, not caller-supplied)
-    H->>H: mint vault shares proportional to amount / current NAV-per-share
-    Note over E,H: CCTP/Axelar code paths implemented and tested against<br/>mock contracts implementing the real interfaces — not yet<br/>proven against a live cross-chain testnet transaction
+    I->>E: depositAndBridge(USDC) on a supported EVM network
+    E->>H: CCTP v2 burn and settlement
+    H->>H: record_inbound_settlement using a real balance delta, not a caller-supplied amount
+    H->>H: mint vault shares proportional to amount divided by current NAV per share
+    Note over E,H: CCTP and Axelar code paths are implemented and tested against mocks of the real interfaces, not yet proven on a live cross-chain testnet transaction
 
-    I->>H: deposit_usdc — on Stellar directly
-    H->>H: snapshot NAV before recording deposit, mint shares
-    Note over I,H: Implemented and testnet-deployed (local flow only)
+    I->>H: deposit_usdc on Stellar directly
+    H->>H: snapshot NAV before recording deposit, then mint shares
+    Note over I,H: Implemented and testnet-deployed, local flow only
 
     M->>A: allocate idle USDC to a registered strategy adapter
-    A->>H: report_strategy_value (rate-limited gains, uncapped losses)
-    Note over M,A: Implemented — xycloans-adapter, defindex-adapter active;<br/>blend-adapter retained but deliberately inert
+    A->>H: report_strategy_value with rate-limited gains and uncapped losses
+    Note over M,A: Implemented. xycloans-adapter and defindex-adapter are active; blend-adapter is retained but deliberately inert
 
-    I->>H: redeem_shares (local) or burn + CCTP redeem (cross-chain)
-    H->>H: check_invariant_gs — assets ≥ liabilities + liquidity floor
+    I->>H: redeem_shares locally, or burn fUSD and CCTP-redeem cross-chain
+    H->>H: check_invariant_gs, assets at least equal to liabilities plus a liquidity floor
     H->>I: USDC released, net of fees
 
-    Note over M,I: Every step is independently verifiable against on-chain<br/>state and events — reconciliation never depends on a party's<br/>self-report
+    Note over M,I: Every step is independently verifiable against on-chain state and events
 ```
 
 Steps implemented today versus planned are called out explicitly in
@@ -125,17 +139,41 @@ assuming any step above is production-ready.
 
 ## 5. Differentiation and Use Cases
 
-- **Independent asset managers** who want to launch a vault without building custody,
-  accounting, and cross-chain settlement infrastructure themselves.
-- **DeFi treasury management** for protocols or DAOs that hold USDC across multiple
-  chains and want one canonical, auditable accounting ledger.
-- **Fintech and wallet integrations** that want to offer vault products backed by
-  verifiable on-chain accounting rather than an off-chain ledger.
-- **Cross-chain investment distribution** — a vault's strategy can execute on one
-  chain while investors subscribe and redeem from another, settled through Stellar.
-- **Longer-term, as a future direction, not a current capability**: eligible
-  real-world-asset (RWA) portfolios, once the governance, custody, and compliance
-  layers this repository has not yet built are in place.
+- **Independent asset managers.** Launching a vault today means building custody,
+  solvency-safe accounting, investor-ownership tracking, and cross-chain settlement
+  from scratch, per chain, before a single dollar of strategy can be deployed.
+  `vault-factory` collapses that into one call: `create_vault` deploys and wires a
+  fresh `vault-accounting` + `vault-share-token` + `vault-share-controller` +
+  `allocation-manager` set, each vault with its own independent custody and NAV-per-
+  share ownership — a manager brings a strategy and a risk policy, not a settlement
+  layer. Current limitation: vault creation is admin-gated today, not yet
+  permissionless (see [§6.3](#63-not-yet-built)).
+- **DeFi treasury management.** A protocol or DAO holding USDC across several chains
+  today reconciles its own position by trusting whichever side reports a number.
+  A vault backed by this infrastructure has one canonical ledger — `vault-accounting`'s
+  `nav_assets_6` — that sums idle, spoke-escrow, and strategy-deployed USDC under a
+  solvency invariant checked after every mutation, so "what do we actually hold" is
+  always a verifiable on-chain read, not a reconciliation exercise.
+- **Fintech and wallet integrations.** A wallet or app that wants to offer a vault
+  product without running its own accounting backend can rely on Stellar's own ledger
+  as the source of truth for ownership and NAV, rather than maintaining a parallel
+  off-chain database that could drift from what's actually on-chain.
+- **Cross-chain investment distribution.** A vault's strategy can execute on one chain
+  — today an EVM spoke via `RemoteRouter.sol`, or Stellar-native venues via
+  `xycloans-adapter`/`defindex-adapter` — while investors subscribe and redeem from
+  another, with Stellar as the canonical settlement point in between. The CCTP/Axelar
+  code paths that make this possible are real and interface-verified, but not yet
+  proven on a live cross-chain testnet transaction (see
+  [§6.2](#62-tested-against-mocks--not-yet-proven-on-a-live-cross-chain-testnet)) —
+  this is where this infrastructure is headed, not a fully proven capability today.
+- **Longer-term, as a future direction, not a current capability.** Eligible
+  real-world-asset (RWA) portfolios — tokenized treasuries, money-market exposure, or
+  similar instruments with their own issuer-level eligibility and transfer
+  restrictions — are a plausible vault mandate once governance (a real `RoleRegistry`/
+  timelock, not today's flat admin model), custody, and compliance layers this
+  repository has not yet built are in place. Nothing in this repository's strategy-
+  adapter interface currently enforces investor eligibility or issuer-level transfer
+  restrictions, so this is explicitly a target direction, not a supported mandate yet.
 
 ---
 
@@ -146,23 +184,32 @@ tested only against mocks, and what is not yet started.
 
 ### 6.1 Built and tested
 
-**Original single-stablecoin PoC** (`fusd-token`, `vault-accounting`,
-`mint-redeem-controller`, `allocation-manager`): the hub-and-spoke fUSD design.
-`vault-accounting` enforces a solvency invariant — `assets ≥ liabilities`, plus a
-liquidity-floor check — after every state mutation; a failing invariant panics the
-transaction, so no inconsistent state is ever committed.
-
-**New, generalized multi-vault layer:**
+**General, multi-vault infrastructure** — the open vault layer this repository is
+building toward:
 - `vault-factory` — admin-gated; deploys and wires a fresh `vault-share-token` +
   `vault-accounting` + `vault-share-controller` + `allocation-manager` set per vault,
   addressed by WASM hash rather than a compile-time `contractimport!`, so the factory
   carries no cross-crate coupling to the contracts it deploys.
+- `vault-accounting` — the canonical per-vault accounting hub, shared by every vault
+  the factory deploys *and* by the fUSD reference vault described below. It enforces
+  a solvency invariant — `assets ≥ liabilities`, plus a liquidity-floor check — after
+  every state mutation; a failing invariant panics the transaction, so no inconsistent
+  state is ever committed.
 - `vault-share-token` — NAV-per-share accounting. Deposits mint shares proportional to
   `amount / current_NAV_per_share` (not a fixed 1:1 peg the way fUSD is), and
   withdrawals floor-round against the withdrawer rather than existing holders.
 - `vault-share-controller` — the deposit/redeem entry point for a share-NAV vault. It
   snapshots NAV *before* each deposit or withdrawal is recorded, specifically to avoid
   diluting existing holders when new capital arrives.
+- `allocation-manager` — role-gated strategy orchestration (idle USDC <-> adapters),
+  also shared between the factory-deployed vaults and the fUSD reference vault.
+
+**The fUSD reference vault** (`fusd-token`, `mint-redeem-controller`): this
+repository's original hub-and-spoke design, built first and used to prove the
+cross-chain accounting primitives — real balance-delta CCTP settlement, replay-safe
+mint authorization, the solvency invariant above — before they were generalized into
+the vault-factory layer. It is a fixed 1:1-peg vault (`fusd-token`'s mint/burn), not a
+vault the factory produces, and it is deliberately not built on `vault-share-token`.
 
 **Strategy adapters**, all implementing one shared `StrategyAdapterInterface`
 (`asset`, `deposit`, `withdraw`, `withdraw_all`, `emergency_exit`, `value_usdc_6`,
@@ -236,8 +283,8 @@ only the first is backed by an actual transaction today.
 The full technical stack — Soroban contract architecture and interaction maps, SEP-41
 and decimal handling, CCTP v2 and Axelar GMP integration detail, all cross-chain flow
 sequence diagrams, and the governance model and role limits — lives in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The generalization from the
-single-stablecoin PoC to the open multi-vault layer is documented in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). The generalization from fUSD — this
+repository's reference vault — to the open multi-vault layer is documented in
 [`docs/VAULT_FACTORY_ARCHITECTURE.md`](docs/VAULT_FACTORY_ARCHITECTURE.md), and the
 original cross-chain fUSD specification is in
 [`docs/CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md`](docs/CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md).
@@ -248,16 +295,18 @@ This README does not duplicate those documents — read them for the full refere
 ```
 contracts/
   soroban/
-    fusd-token/              SEP-41 fUSD token (single-stablecoin PoC)
-    vault-accounting/        Canonical per-vault accounting hub
-    mint-redeem-controller/  User entry point — deposit, redeem, remote mint auth
-    allocation-manager/      Role-gated strategy orchestration (idle USDC <-> adapters)
     vault-factory/           Deploys and wires a fresh per-vault contract set
+    vault-accounting/        Canonical per-vault accounting hub (shared with fUSD)
     vault-share-token/       NAV-per-share accounting for the open vault layer
     vault-share-controller/  Deposit/redeem entry point for a share-NAV vault
+    allocation-manager/      Role-gated strategy orchestration (idle USDC <-> adapters)
     xycloans-adapter/        Active strategy adapter — xycLoans flash-loan liquidity pool
     defindex-adapter/        Active strategy adapter — deFindex vault
     blend-adapter/           Retained, deliberately inert — see §6.1
+    fusd-token/              SEP-41 fUSD token — this repository's reference vault
+                             (fixed 1:1 peg; not a vault-factory deployment)
+    mint-redeem-controller/  fUSD reference vault's user entry point — deposit,
+                             redeem, remote mint auth
   evm/
     src/
       RemoteFusd.sol         ERC-20 fUSD token on EVM spokes

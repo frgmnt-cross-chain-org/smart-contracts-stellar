@@ -1,6 +1,7 @@
-# frgmnt fUSD — System Architecture
+# Frgmnt — Cross-Chain Vault Architecture
 
-> This is the primary architecture reference. For the detailed contract specification see
+> This is the primary architecture reference. For the detailed contract specification of
+> this repository's fUSD reference vault, see
 > [`CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md`](CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md). For the
 > live testnet deployment and demo transactions see [`POC_GUIDE.md`](POC_GUIDE.md).
 
@@ -8,7 +9,7 @@
 
 ## Table of Contents
 
-1. [What is fUSD?](#1-what-is-fusd)
+1. [What is Frgmnt?](#1-what-is-frgmnt)
 2. [Full Technical Stack](#2-full-technical-stack)
 3. [Why Stellar as the Hub](#3-why-stellar-as-the-hub)
 4. [Stellar Integration — Deep Dive](#4-stellar-integration--deep-dive)
@@ -18,45 +19,77 @@
    - 4.4 [CCTP v2 on Stellar](#44-cctp-v2-on-stellar)
    - 4.5 [Axelar GMP on Stellar](#45-axelar-gmp-on-stellar)
    - 4.6 [Decimal Handling](#46-decimal-handling)
-5. [Smart Contract Architecture — fUSD Peg (Hub and Spokes)](#5-smart-contract-architecture--fusd-peg-hub-and-spokes)
-   - 5.1 [Soroban Contracts (Hub)](#51-soroban-contracts-hub)
-   - 5.2 [EVM Contracts (Spoke)](#52-evm-contracts-spoke)
-   - 5.3 [Solana Programs (Spoke)](#53-solana-programs-spoke)
-   - 5.4 [Contract Interaction Map](#54-contract-interaction-map)
-6. [Independent Vault Factory](#6-independent-vault-factory)
-7. [Ownership and Redemption — NAV-per-Share Model](#7-ownership-and-redemption--nav-per-share-model)
-8. [Cross-Chain Flows](#8-cross-chain-flows)
-   - 8.1 [Deposit → Mint fUSD](#81-deposit--mint-fusd)
-   - 8.2 [Redeem fUSD → USDC](#82-redeem-fusd--usdc)
-   - 8.3 [Remote Mint (Stellar deposit → EVM fUSD)](#83-remote-mint-stellar-deposit--evm-fusd)
-   - 8.4 [Strategy Allocation](#84-strategy-allocation)
-9. [Cross-Chain Operations — Real Implementation and Known Gaps](#9-cross-chain-operations--real-implementation-and-known-gaps)
-10. [Financial Invariants and Per-Vault Accounting](#10-financial-invariants-and-per-vault-accounting)
-    - 10.1 [The fUSD Solvency Invariant](#101-the-fusd-solvency-invariant)
-    - 10.2 [Per-Vault Financial Accounting (NAV Vaults)](#102-per-vault-financial-accounting-nav-vaults)
-    - 10.3 [Loss Recognition](#103-loss-recognition)
-11. [Governance and Roles](#11-governance-and-roles)
-12. [Strategy Adapters](#12-strategy-adapters)
-13. [dApp Architecture (Target Design)](#13-dapp-architecture-target-design)
-    - 13.1 [Frontend Stack](#131-frontend-stack)
-    - 13.2 [Backend and Indexer](#132-backend-and-indexer)
-    - 13.3 [Transaction State Machine](#133-transaction-state-machine)
-14. [Developer Infrastructure](#14-developer-infrastructure)
-15. [Security and Production Deployment](#15-security-and-production-deployment)
-16. [Maintenance and Release Policy](#16-maintenance-and-release-policy)
-17. [Deliverable Traceability](#17-deliverable-traceability)
+5. [Smart Contract Architecture — Vault Factory and Multi-Vault Accounting](#5-smart-contract-architecture--vault-factory-and-multi-vault-accounting)
+   - 5.1 [Independent Vault Factory](#51-independent-vault-factory)
+   - 5.2 [Ownership and Redemption — NAV-per-Share Model](#52-ownership-and-redemption--nav-per-share-model)
+   - 5.3 [Financial Invariants and Per-Vault Accounting](#53-financial-invariants-and-per-vault-accounting)
+     - 5.3.1 [The Solvency Invariant](#531-the-solvency-invariant)
+     - 5.3.2 [Per-Vault Financial Accounting (NAV Vaults)](#532-per-vault-financial-accounting-nav-vaults)
+     - 5.3.3 [Loss Recognition](#533-loss-recognition)
+6. [The fUSD Reference Vault (Hub and Spokes)](#6-the-fusd-reference-vault-hub-and-spokes)
+   - 6.1 [Soroban Contracts (Hub)](#61-soroban-contracts-hub)
+   - 6.2 [EVM Contracts (Spoke)](#62-evm-contracts-spoke)
+   - 6.3 [Solana Programs (Spoke)](#63-solana-programs-spoke)
+   - 6.4 [Contract Interaction Map](#64-contract-interaction-map)
+7. [Cross-Chain Flows](#7-cross-chain-flows)
+   - 7.1 [Deposit → Mint fUSD](#71-deposit--mint-fusd)
+   - 7.2 [Redeem fUSD → USDC](#72-redeem-fusd--usdc)
+   - 7.3 [Remote Mint (Stellar deposit → EVM fUSD)](#73-remote-mint-stellar-deposit--evm-fusd)
+   - 7.4 [Strategy Allocation](#74-strategy-allocation)
+8. [Cross-Chain Operations — Real Implementation and Known Gaps](#8-cross-chain-operations--real-implementation-and-known-gaps)
+9. [Governance and Roles](#9-governance-and-roles)
+10. [Strategy Adapters](#10-strategy-adapters)
+11. [dApp Architecture (Target Design)](#11-dapp-architecture-target-design)
+    - 11.1 [Frontend Stack](#111-frontend-stack)
+    - 11.2 [Backend and Indexer](#112-backend-and-indexer)
+    - 11.3 [Transaction State Machine](#113-transaction-state-machine)
+12. [Developer Infrastructure](#12-developer-infrastructure)
+13. [Security and Production Deployment](#13-security-and-production-deployment)
+    - 13.1 [Security Properties](#131-security-properties)
+    - 13.2 [Trust Boundaries](#132-trust-boundaries)
+    - 13.3 [Threat Modeling Status](#133-threat-modeling-status)
+    - 13.4 [Mainnet and Production Status](#134-mainnet-and-production-status)
+14. [Maintenance and Release Policy](#14-maintenance-and-release-policy)
+15. [Deliverable Traceability](#15-deliverable-traceability)
 
 ---
 
-## 1. What is fUSD?
+## 1. What is Frgmnt?
 
-fUSD is a **native-USDC-backed stablecoin** that lives simultaneously on Stellar, EVM chains
-(Base, Ethereum, Arbitrum, OP Mainnet), and Solana. Users deposit native USDC on any
-supported chain and receive fUSD at 1:1. Idle USDC is deployed into risk-approved lending
-and DEX strategies; yield is passed back to fUSD holders through the `sfUSD` vault.
+Frgmnt is open, multi-manager, cross-chain vault infrastructure. **Stellar is the
+canonical accounting hub**: every unit of value this system backs is ultimately
+counted by a Soroban contract on Stellar, and no spoke chain can create or destroy
+that accounting on its own authority. EVM chains (and, per §6.3, eventually Solana)
+are **execution spokes** — places where users deposit collateral, receive tokens,
+and where strategies execute — but never the source of truth for how much exists or
+who owns it.
 
-**The key design choice**: Stellar is the single source of truth for all accounting. No spoke
-chain — not even Base — can mint or burn fUSD without a verified Stellar hub authorization.
+On top of that hub-and-spoke transport (§4), this repository implements an **open
+vault-factory layer** (§5): any factory admin can call `vault-factory::create_vault`
+to deploy a fresh, fully-isolated vault — its own `VaultAccounting` instance, its own
+proportional NAV-per-share ownership token (`vault-share-token`), and its own
+role-gated strategy execution against a shared `StrategyAdapterInterface` (§10) that
+any lending or DEX venue can be wrapped to implement. Each deployed vault is
+structurally independent: one vault's administrator has no authority over another
+vault's funds (see §5.1).
+
+**fUSD is this repository's original, most complete reference vault** — not one of
+the vault factory's own deployments, and not a typical example of it. fUSD was built
+first, before the factory existed, as a single, fixed-1:1-peg stablecoin
+(`fusd-token`'s `mint`/`controller_burn`, always $1 in, 1 fUSD out — never a
+floating NAV-per-share claim). It is the hand-built implementation that proved out
+the cross-chain accounting primitives this whole system depends on: real
+balance-delta CCTP settlement rather than a trusted relayer-supplied amount, the
+hub-side solvency invariant, and replay-safe cross-chain mint authorization. The
+general vault-factory / `vault-share-token` layer (§5) was generalized **from**
+those proven patterns afterward — not the other way around — and fUSD was
+deliberately **not** migrated onto the newer NAV-per-share template; it keeps its
+own fixed-peg `fusd-token` contract by design (see `vault-share-token`'s own doc
+comment, which explains that fUSD and the newer share-vault model are two
+different, intentionally separate accounting models). §6 covers fUSD's own contract
+set in full, as a concrete worked example of the hub-and-spoke pattern §4
+describes — useful because it is real and fully tested, not because it is the point
+of this system.
 
 ---
 
@@ -64,7 +97,7 @@ chain — not even Base — can mint or burn fUSD without a verified Stellar hub
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────────────┐
-│                       LAYER 5 — GOVERNANCE  (target design — NOT built; see §11)    │
+│                       LAYER 5 — GOVERNANCE  (target design — NOT built; see §9)     │
 │  GovernanceController (Soroban) — planned, not started                              │
 │  Timelock: 48h standard · 0-6h risk-reducing · immediate guardian (target)          │
 │  Today: flat per-contract admin keys only — assert!(caller == admin) +              │
@@ -138,11 +171,11 @@ chain — not even Base — can mint or burn fUSD without a verified Stellar hub
 fUSD product: a single fixed-peg stablecoin with one hub-wide `VaultAccounting`
 instance. Built alongside it, this codebase also contains a second, more general
 layer — an **independent vault factory** that deploys arbitrary floating-NAV,
-share-based vaults (§6–§7) reusing the same Stellar/CCTP/Axelar hub-and-spoke
+share-based vaults (§5.1–§5.2) reusing the same Stellar/CCTP/Axelar hub-and-spoke
 transport described in §4, but with proportional ownership instead of a 1:1 peg.
 fUSD itself is unaffected: `fusd-token` keeps its fixed-peg `mint`/`controller_burn`
 interface unchanged. The dApp, Node.js indexer, and `Indexer`/`dApp` rows above
-describe **target scope only** — see §13–§14 for what actually exists today.
+describe **target scope only** — see §11–§12 for what actually exists today.
 
 ---
 
@@ -342,189 +375,24 @@ fUSD is **6 decimals on all chains** — Stellar, EVM, and Solana. This keeps
 
 ---
 
-## 5. Smart Contract Architecture — fUSD Peg (Hub and Spokes)
+## 5. Smart Contract Architecture — Vault Factory and Multi-Vault Accounting
 
-This section covers the original, fixed-1:1-peg fUSD contracts. §6–§7 cover the
-separate, independently-deployed NAV-per-share vault contracts built alongside them.
+This is this repository's primary smart-contract architecture: an open factory that
+deploys independent, fully-isolated vaults, each with its own NAV-per-share
+ownership and its own solvency accounting. §6 then walks through fUSD — this
+repository's original, fixed-peg stablecoin, built before this factory existed — as
+a concrete, fully-worked example of the underlying hub-and-spoke transport (§4) this
+general layer also reuses.
 
-### 5.1 Soroban Contracts (Hub)
-
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                        STELLAR HUB — SOROBAN CONTRACTS                       │
-│                                                                              │
-│  ┌──────────────────────────────────────────────────────────────────────┐   │
-│  │  FusdToken  (fusd-token/src/lib.rs)                                  │   │
-│  │                                                                      │   │
-│  │  Storage: Balance(Address) · TotalSupply · Admin · Controller        │   │
-│  │           Paused · Allowance(Address,Address)                        │   │
-│  │                                                                      │   │
-│  │  Auth model:                                                         │   │
-│  │    transfer/burn   ← requires from.require_auth()                    │   │
-│  │    mint            ← requires controller.require_auth()              │   │
-│  │    controller_burn ← requires controller.require_auth()              │   │
-│  │    pause/unpause   ← requires admin.require_auth()                   │   │
-│  └───────────────────────────────┬──────────────────────────────────────┘   │
-│                                  │ mint() / controller_burn()               │
-│  ┌───────────────────────────────▼──────────────────────────────────────┐   │
-│  │  MintRedeemController  (mint-redeem-controller/src/lib.rs)           │   │
-│  │                                                                      │   │
-│  │  User entry points:                                                  │   │
-│  │    deposit_usdc(user, amount_7, min_fee_version)                     │   │
-│  │      → floors dust → record_local_deposit() → mint_liability()       │   │
-│  │        → fusd.mint(user)                                             │   │
-│  │                                                                      │   │
-│  │    redeem_local(user, fusd_amount, min_fee_version)                  │   │
-│  │      → fusd.controller_burn() → burn_liability_for_redemption()      │   │
-│  │        → CCTP burn (usdc → user) → mark_outbound_sent()             │   │
-│  │                                                                      │   │
-│  │    receive_cctp_settlement(msg_hash, min_fee_version)                │   │
-│  │      → reads balance delta → record_inbound_settlement()             │   │
-│  │        → authorize_remote_mint() [if remote dest]                    │   │
-│  │                                                                      │   │
-│  │  Fee config:                                                         │   │
-│  │    FeeConfig { mint_fee_bps, redeem_fee_bps, recipient, version }   │   │
-│  │    set by admin (recipient) or manager (rates only)                  │   │
-│  └───────────────────────────────┬──────────────────────────────────────┘   │
-│                                  │ all accounting mutations                  │
-│  ┌───────────────────────────────▼──────────────────────────────────────┐   │
-│  │  VaultAccounting  (vault-accounting/src/lib.rs)                      │   │
-│  │                                                                      │   │
-│  │  GlobalState (one instance)                                          │   │
-│  │    total_liabilities_6         all fUSD minted across all chains     │   │
-│  │    settled_idle_usdc_6         USDC in Stellar hub                   │   │
-│  │    settled_spoke_escrow_usdc_6 USDC locked in spoke vaults           │   │
-│  │    total_strategy_value_6      conservative strategy NAV             │   │
-│  │    mint_allowance_6            unspent deposit credit                │   │
-│  │    pending_outbound_usdc_6     reserved for in-flight redemptions    │   │
-│  │    pending_fast_credit_6       fast-credit backed by insurance reserve│  │
-│  │    required_reserve_bps        10% default liquidity floor           │   │
-│  │                                                                      │   │
-│  │  ChainState (one per connected chain)                                │   │
-│  │    cctp_domain · axelar_chain_name · remote_router (32B)             │   │
-│  │    max_mint_6 · outstanding_supply_6 · pending_mint_auth_6           │   │
-│  │    daily_redeem_limit_6 · redeemed_today_6                           │   │
-│  │                                                                      │   │
-│  │  Solvency invariant checked after EVERY mutation:                    │   │
-│  │    assets = idle + spoke_escrow + strategy_value                     │   │
-│  │    assets >= liabilities  AND  idle >= liabilities * reserve_bps     │   │
-│  └──────────────────────────────────────────────────────────────────────┘   │
-│                                                                              │
-│  AllocationManager · XycloansAdapter · DefindexAdapter — active strategy layer   │
-│  (Implemented & Tested, see §12) · BlendAdapter (retained, not active, §12) ·    │
-│  GovernanceController (target design, not built, §11) · SfUsdVault (not built)  │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
-
-**Storage TTLs** — Soroban storage expires unless extended. The protocol uses:
-
-| Data | Storage class | TTL strategy |
-|------|--------------|--------------|
-| GlobalState | Persistent | bumped on every write |
-| ChainState | Persistent | bumped on every write |
-| consumed CCTP hashes | Persistent | 5-year minimum (replay protection) |
-| MintAuth records | Persistent | 5-year minimum |
-| Instance (contract metadata) | Instance | bumped at deploy time |
-
-### 5.2 EVM Contracts (Spoke)
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│  EVM SPOKE  (contracts/evm/src/)                                       │
-│                                                                        │
-│  ┌─────────────────────────────────────────────────────────────────┐  │
-│  │  RemoteFusd.sol  (ERC-20)                                       │  │
-│  │                                                                 │  │
-│  │  Immutable router reference set at deploy                       │  │
-│  │  mint()  ← only router                                          │  │
-│  │  burn()  ← only router                                          │  │
-│  │  transfer/approve ← standard ERC-20, any holder                │  │
-│  └────────────────────────────┬────────────────────────────────────┘  │
-│                               │ mint / burn                            │
-│  ┌────────────────────────────▼────────────────────────────────────┐  │
-│  │  RemoteRouter.sol                                               │  │
-│  │                                                                 │  │
-│  │  depositAndBridge(amount, destChain, destRecipient)             │  │
-│  │    1. transfer USDC from user                                   │  │
-│  │    2. CCTP burn (USDC → Stellar domain 27)                      │  │
-│  │                                                                 │  │
-│  │  execute(srcChain, srcAddr, payload)   ← Axelar GMP callback    │  │
-│  │    decode payload selector:                                     │  │
-│  │      MSG_REMOTE_MINT_AUTH   → validate + mint fUSD to recipient  │  │
-│  │      MSG_REMOTE_MINT_EXEC   → ack (no-op for v1)                │  │
-│  │    security: validateContractCall() FIRST (CEI order)           │  │
-│  │    replay guard: usedMintAuths[mintAuthId] = true               │  │
-│  │    expiry guard: block.timestamp < mintAuth.expiryTimestamp      │  │
-│  │    source guard: srcChain == hubChain && srcAddr == hubAddress   │  │
-│  │                                                                 │  │
-│  │  burnRemoteFusdAndRedeem(amount, destDomain, usdcRecipient)     │  │
-│  │    1. burn fUSD from user                                       │  │
-│  │    2. CCTP burn USDC from router reserve → Stellar             │  │
-│  └─────────────────────────────────────────────────────────────────┘  │
-│                                                                        │
-│  Interfaces: ICCTP.sol · IAxelarGateway.sol                           │
-│  Mocks (test only): MockCCTP.sol · MockAxelarGateway.sol              │
-└────────────────────────────────────────────────────────────────────────┘
-```
-
-### 5.3 Solana Programs (Spoke)
-
-Planned for phase 2. Same hub-authorized pattern as EVM:
-
-```
-Solana remote_router (Anchor/Rust)
-  ├── DepositAndBurnUsdc    → CCTP burn to domain 27
-  ├── ConsumeGmpMessage     → Axelar-authenticated execute
-  │     └── AuthorizeRemoteMint → SPL fUSD mint to recipient
-  └── BurnRemoteFusdAndRedeem → SPL fUSD burn + CCTP USDC burn
-```
-
-SPL fUSD mint authority is the router PDA, locked to hub-only authorization.
-
-### 5.4 Contract Interaction Map
-
-```
-User (Stellar)
-    │
-    │ deposit_usdc / redeem_local
-    ▼
-MintRedeemController ──────► VaultAccounting  ────► check_invariant_gs (every call)
-    │                               │
-    │ mint / burn                   │ GlobalState · ChainState
-    ▼                               │ updated atomically
-FusdToken (SEP-41)                  │
-    │                               │
-    │ CCTP burn / receive           │
-    ▼                               │
-Circle CCTP v2 ◄────────────────────┘
-    │
-    │ Axelar GMP (RemoteMintAuth)
-    ▼
-RemoteRouter (EVM/Solana)
-    │
-    │ mint
-    ▼
-RemoteFusd (ERC-20 / SPL)
-    │
-    │ Axelar GMP (RemoteMintExecuted ack)
-    ▼
-MintRedeemController.confirm_remote_mint_executed()
-    │
-    ▼
-VaultAccounting.confirm_remote_mint_executed()
-  (clears pending_mint_auth_6 on ChainState)
-```
-
----
-
-## 6. Independent Vault Factory
+### 5.1 Independent Vault Factory
 
 **Status: Implemented & Tested.** `vault-factory/src/lib.rs::create_vault`.
 
-Alongside the single fUSD peg described in §5, this codebase includes a generic,
-open-ended vault layer: an admin-gated factory that deploys a fresh, fully-isolated
-set of four contracts for every new vault, instead of a single shared contract with
-an internal `vault_id` map.
+This is an admin-gated factory that deploys a fresh, fully-isolated set of four
+contracts for every new vault, instead of a single shared contract with an internal
+`vault_id` map. fUSD (§6) predates this factory and is not one of its deployments —
+see §6 for why fUSD was deliberately kept on its own, hand-wired contract set
+instead of being migrated onto this general template.
 
 ```
 VaultFactory.create_vault(caller, vault_id, vault_admin, operator, config)
@@ -573,20 +441,18 @@ what that vault's own `initialize` call granted at creation time.
   any already-deployed vault's contracts — there is no live/in-place upgrade
   mechanism for an existing vault's four contract instances today.
 
----
-
-## 7. Ownership and Redemption — NAV-per-Share Model
+### 5.2 Ownership and Redemption — NAV-per-Share Model
 
 **Status: Implemented & Tested.** `vault-share-token`, `vault-share-controller`.
 
-fUSD itself (§5) is **not** a share token and is unaffected by anything in this
+fUSD itself (§6) is **not** a share token and is unaffected by anything in this
 section — it keeps its fixed 1:1 peg, minted and burned via `fusd-token`'s
-`mint`/`controller_burn`. The vault-factory layer (§6) instead gives each vault a
+`mint`/`controller_burn`. The vault-factory layer (§5.1) instead gives each vault a
 genuinely different accounting model: proportional ownership against a floating
 net asset value (NAV), the same general shape this repo's own `defindex-adapter`
 already uses internally for its own share math.
 
-### Mint and burn math
+#### Mint and burn math
 
 `vault-share-token::mint_for_deposit(caller, to, amount_6, nav_before_6)`:
 
@@ -606,7 +472,7 @@ amount_out_6 = shares_6 * nav_before_6 / total_supply     // floor division
 Floor division never rounds in the withdrawer's favor — any rounding remainder is
 left behind for the vault's remaining holders, never paid out of their pockets.
 
-### NAV snapshot ordering
+#### NAV snapshot ordering
 
 `vault-share-controller::deposit_usdc` / `redeem_shares` snapshot NAV from
 `vault-accounting::nav_assets_6()` — defined as **total assets**, not liabilities:
@@ -641,11 +507,305 @@ leave. The redeem fee is retained in `settled_idle_usdc_6` rather than swept
 elsewhere — the same discipline `mint-redeem-controller::burn_liability_for_redemption`
 uses for the fUSD peg path.
 
+### 5.3 Financial Invariants and Per-Vault Accounting
+
+#### 5.3.1 The Solvency Invariant
+
+`VaultAccounting.check_invariant_gs()` is called at the end of every state mutation.
+If it fails, the entire transaction panics and no state is committed.
+
+```
+                    ┌─────────────────────────────────────────────┐
+                    │          ASSETS (6-decimal USDC)            │
+                    │                                             │
+                    │  settled_idle_usdc_6                        │
+                    │  + settled_spoke_escrow_usdc_6              │
+                    │  + total_strategy_value_6                   │
+                    │                                             │
+                    │  ≥  total_liabilities_6   (basic solvency)  │
+                    │                                             │
+                    │  AND                                        │
+                    │                                             │
+                    │  settled_idle_usdc_6                        │
+                    │  ≥  total_liabilities_6 * reserve_bps       │
+                    │     ─────────────────────────────           │
+                    │              10_000          (liquidity floor)│
+                    └─────────────────────────────────────────────┘
+```
+
+In Rust:
+
+```rust
+fn check_invariant_gs(gs: &GlobalState) -> bool {
+    // settled_idle has already been reduced by pending_outbound in
+    // burn_liability_for_redemption — no double-subtraction.
+    let total_assets = gs.settled_idle_usdc_6
+        .saturating_add(gs.settled_spoke_escrow_usdc_6)
+        .saturating_add(gs.total_strategy_value_6);
+
+    let basic_solvency = total_assets >= gs.total_liabilities_6;
+
+    let required_idle = gs.total_liabilities_6
+        .saturating_mul(gs.required_reserve_bps as i128) / 10_000;
+    let liquidity_ok = gs.settled_idle_usdc_6 >= required_idle;
+
+    basic_solvency && liquidity_ok
+}
+```
+
+#### 5.3.2 Per-Vault Financial Accounting (NAV Vaults)
+
+**Status: Implemented & Tested.**
+
+Every vault deployed by the vault factory (§5.1) gets its own `VaultAccounting`
+instance, so the invariant above is checked independently per vault — one vault's
+accounting can never mask another's.
+
+For a fUSD-style vault, `GlobalState` carries three distinct notions of value:
+
+| Figure | Meaning | Applies to |
+|--------|---------|-----------|
+| **Assets (NAV)** | `settled_idle_usdc_6 + settled_spoke_escrow_usdc_6 + total_strategy_value_6` — what the vault actually holds or has deployed | All vaults (`nav_assets_6()`) |
+| **Liabilities** | `total_liabilities_6` — fUSD minted and outstanding against a fixed 1:1 claim | fUSD-style (peg) vaults only |
+| **Investor equity** | NAV itself — there is no separate liability figure once a vault is share-based | Share-NAV vaults (§5.2) |
+
+A share-NAV vault's `total_liabilities_6` and `mint_allowance_6` fields exist in the
+same `GlobalState` struct but are never written by that vault's own code path: the
+new `record_local_withdrawal` function mirrors `record_local_deposit` in reverse
+and, by design, never touches either field (see the function's own doc comment in
+`vault-accounting/src/lib.rs`). A share vault's `check_invariant_gs` therefore holds
+**trivially and harmlessly** — `total_assets >= 0` and `settled_idle >= 0` — because
+it never exercises the liability path at all; NAV simply floats with
+`nav_assets_6()`, and ownership is tracked entirely in `vault-share-token`'s supply
+and balances instead.
+
+**No-double-counting discipline**, consistent across both controller contracts:
+
+- A redemption fee is retained in `settled_idle_usdc_6` rather than swept to a
+  separate balance — the same pattern in both `mint-redeem-controller`'s
+  `burn_liability_for_redemption` (fUSD) and `vault-share-controller`'s
+  `redeem_shares` (NAV vaults).
+- An outbound reservation for a pending redemption (`pending_outbound_usdc_6`) is
+  created once when a redemption is initiated and cleared once when it settles — it
+  cannot simultaneously back a new strategy allocation while it is outstanding,
+  because `move_idle_to_strategy` draws only from `settled_idle_usdc_6`, which has
+  already been reduced by the reservation.
+
+#### 5.3.3 Loss Recognition
+
+**Status: Implemented & Tested.** `vault-accounting::report_strategy_value`.
+
+A strategy's tracked value is replaced wholesale by each `report_strategy_value`
+call, but gains and losses are **not** treated symmetrically — and that asymmetry
+is the governing principle, not an oversight:
+
+- A **gain** (`new_value_6 > old_value`) is bounded by `max_yield_per_epoch_6`, a
+  circuit breaker against a compromised or buggy Allocator key instantly
+  fabricating backing in a single call. Cumulative gains within an epoch
+  (`yield_credited_this_epoch_6`) are tracked and the call reverts
+  (`"yield exceeds per-epoch cap"`) if the cap would be exceeded; the counter resets
+  once `epoch_length_ledgers` have elapsed.
+- A **loss** (`new_value_6 < old_value`) is **never rate-limited**. It is reflected
+  immediately and in full, unconditionally, and then `check_invariant_gs` is
+  re-evaluated against the reduced figure.
+
+**The principle stated explicitly**: genuine losses must always be recordable, even
+when recording them would otherwise breach a risk threshold — a loss cap would let
+the vault's reported backing silently drift ahead of its real backing, which would
+make the solvency invariant in §5.3.1 meaningless as a safety property. Only new
+*risk-taking* (a gain being credited, or new principal being deployed via
+`move_idle_to_strategy`'s debt-ceiling check) may be restricted after a breach or
+near a cap — never the recognition of a loss that has already happened.
+
 ---
 
-## 8. Cross-Chain Flows
+## 6. The fUSD Reference Vault (Hub and Spokes)
 
-### 8.1 Deposit → Mint fUSD
+fUSD is this repository's original, most complete reference vault: a single,
+fixed-1:1-peg stablecoin built before the general vault-factory layer (§5) existed,
+and the concrete implementation the general NAV-per-share pattern (§5.2) and the
+solvency invariant (§5.3) were later generalized from. It is **not** a vault
+deployed by `vault-factory` (§5.1) — it predates the factory and keeps its own
+hand-wired `fusd-token` / `vault-accounting` / `mint-redeem-controller` contract
+set, by design (see `vault-share-token`'s own doc comment, which explains that
+fUSD and the newer share-vault model are two intentionally separate accounting
+models). The contracts below are the fullest-worked, most-tested example of the
+hub-and-spoke pattern §4 describes — useful because it is real and fully worked
+through, not because it is the point of the system.
+
+### 6.1 Soroban Contracts (Hub)
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│                        STELLAR HUB — SOROBAN CONTRACTS                       │
+│                                                                              │
+│  ┌──────────────────────────────────────────────────────────────────────┐    │
+│  │  FusdToken  (fusd-token/src/lib.rs)                                  │    │
+│  │                                                                      │    │
+│  │  Storage: Balance(Address) · TotalSupply · Admin · Controller        │    │
+│  │           Paused · Allowance(Address,Address)                        │    │
+│  │                                                                      │    │
+│  │  Auth model:                                                         │    │
+│  │    transfer/burn   ← requires from.require_auth()                    │    │
+│  │    mint            ← requires controller.require_auth()              │    │
+│  │    controller_burn ← requires controller.require_auth()              │    │
+│  │    pause/unpause   ← requires admin.require_auth()                   │    │
+│  └───────────────────────────────┬──────────────────────────────────────┘    │
+│                                  │ mint() / controller_burn()                │
+│  ┌───────────────────────────────▼──────────────────────────────────────┐    │
+│  │  MintRedeemController  (mint-redeem-controller/src/lib.rs)           │    │
+│  │                                                                      │    │
+│  │  User entry points:                                                  │    │
+│  │    deposit_usdc(user, amount_7, min_fee_version)                     │    │
+│  │      → floors dust → record_local_deposit() → mint_liability()       │    │
+│  │        → fusd.mint(user)                                             │    │
+│  │                                                                      │    │
+│  │    redeem_local(user, fusd_amount, min_fee_version)                  │    │
+│  │      → fusd.controller_burn() → burn_liability_for_redemption()      │    │
+│  │        → CCTP burn (usdc → user) → mark_outbound_sent()              │    │
+│  │                                                                      │    │
+│  │    receive_cctp_settlement(msg_hash, min_fee_version)                │    │
+│  │      → reads balance delta → record_inbound_settlement()             │    │
+│  │        → authorize_remote_mint() [if remote dest]                    │    │
+│  │                                                                      │    │
+│  │  Fee config:                                                         │    │
+│  │    FeeConfig { mint_fee_bps, redeem_fee_bps, recipient, version }    │    │
+│  │    set by admin (recipient) or manager (rates only)                  │    │
+│  └───────────────────────────────┬──────────────────────────────────────┘    │
+│                                  │ all accounting mutations                  │
+│  ┌───────────────────────────────▼──────────────────────────────────────┐    │
+│  │  VaultAccounting  (vault-accounting/src/lib.rs)                      │    │
+│  │                                                                      │    │
+│  │  GlobalState (one instance)                                          │    │
+│  │    total_liabilities_6         all fUSD minted across all chains     │    │
+│  │    settled_idle_usdc_6         USDC in Stellar hub                   │    │
+│  │    settled_spoke_escrow_usdc_6 USDC locked in spoke vaults           │    │
+│  │    total_strategy_value_6      conservative strategy NAV             │    │
+│  │    mint_allowance_6            unspent deposit credit                │    │
+│  │    pending_outbound_usdc_6     reserved for in-flight redemptions    │    │
+│  │    pending_fast_credit_6       fast-credit backed by insurance reserve│   │
+│  │    required_reserve_bps        10% default liquidity floor           │    │
+│  │                                                                      │    │
+│  │  ChainState (one per connected chain)                                │    │
+│  │    cctp_domain · axelar_chain_name · remote_router (32B)             │    │
+│  │    max_mint_6 · outstanding_supply_6 · pending_mint_auth_6           │    │
+│  │    daily_redeem_limit_6 · redeemed_today_6                           │    │
+│  │                                                                      │    │
+│  │  Solvency invariant checked after EVERY mutation:                    │    │
+│  │    assets = idle + spoke_escrow + strategy_value                     │    │
+│  │    assets >= liabilities  AND  idle >= liabilities * reserve_bps     │    │
+│  └──────────────────────────────────────────────────────────────────────┘    │
+│                                                                              │
+│  AllocationManager · XycloansAdapter · DefindexAdapter — strategy layer      │
+│  (Implemented & Tested, see §10) · BlendAdapter (retained, not active, §10) ·│
+│  GovernanceController (target design, not built, §9) · SfUsdVault (not built)│
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Storage TTLs** — Soroban storage expires unless extended. The protocol uses:
+
+| Data | Storage class | TTL strategy |
+|------|--------------|--------------|
+| GlobalState | Persistent | bumped on every write |
+| ChainState | Persistent | bumped on every write |
+| consumed CCTP hashes | Persistent | 5-year minimum (replay protection) |
+| MintAuth records | Persistent | 5-year minimum |
+| Instance (contract metadata) | Instance | bumped at deploy time |
+
+### 6.2 EVM Contracts (Spoke)
+
+```
+┌────────────────────────────────────────────────────────────────────────┐
+│  EVM SPOKE  (contracts/evm/src/)                                       │
+│                                                                        │
+│  ┌─────────────────────────────────────────────────────────────────┐  │
+│  │  RemoteFusd.sol  (ERC-20)                                       │  │
+│  │                                                                 │  │
+│  │  Immutable router reference set at deploy                       │  │
+│  │  mint()  ← only router                                          │  │
+│  │  burn()  ← only router                                          │  │
+│  │  transfer/approve ← standard ERC-20, any holder                │  │
+│  └────────────────────────────┬────────────────────────────────────┘  │
+│                               │ mint / burn                            │
+│  ┌────────────────────────────▼────────────────────────────────────┐  │
+│  │  RemoteRouter.sol                                               │  │
+│  │                                                                 │  │
+│  │  depositAndBridge(amount, destChain, destRecipient)             │  │
+│  │    1. transfer USDC from user                                   │  │
+│  │    2. CCTP burn (USDC → Stellar domain 27)                      │  │
+│  │                                                                 │  │
+│  │  execute(srcChain, srcAddr, payload)   ← Axelar GMP callback    │  │
+│  │    decode payload selector:                                     │  │
+│  │      MSG_REMOTE_MINT_AUTH   → validate + mint fUSD to recipient  │  │
+│  │      MSG_REMOTE_MINT_EXEC   → ack (no-op for v1)                │  │
+│  │    security: validateContractCall() FIRST (CEI order)           │  │
+│  │    replay guard: usedMintAuths[mintAuthId] = true               │  │
+│  │    expiry guard: block.timestamp < mintAuth.expiryTimestamp      │  │
+│  │    source guard: srcChain == hubChain && srcAddr == hubAddress   │  │
+│  │                                                                 │  │
+│  │  burnRemoteFusdAndRedeem(amount, destDomain, usdcRecipient)     │  │
+│  │    1. burn fUSD from user                                       │  │
+│  │    2. CCTP burn USDC from router reserve → Stellar             │  │
+│  └─────────────────────────────────────────────────────────────────┘  │
+│                                                                        │
+│  Interfaces: ICCTP.sol · IAxelarGateway.sol                           │
+│  Mocks (test only): MockCCTP.sol · MockAxelarGateway.sol              │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### 6.3 Solana Programs (Spoke)
+
+Planned for phase 2. Same hub-authorized pattern as EVM:
+
+```
+Solana remote_router (Anchor/Rust)
+  ├── DepositAndBurnUsdc    → CCTP burn to domain 27
+  ├── ConsumeGmpMessage     → Axelar-authenticated execute
+  │     └── AuthorizeRemoteMint → SPL fUSD mint to recipient
+  └── BurnRemoteFusdAndRedeem → SPL fUSD burn + CCTP USDC burn
+```
+
+SPL fUSD mint authority is the router PDA, locked to hub-only authorization.
+
+### 6.4 Contract Interaction Map
+
+```
+User (Stellar)
+    │
+    │ deposit_usdc / redeem_local
+    ▼
+MintRedeemController ──────► VaultAccounting  ────► check_invariant_gs (every call)
+    │                               │
+    │ mint / burn                   │ GlobalState · ChainState
+    ▼                               │ updated atomically
+FusdToken (SEP-41)                  │
+    │                               │
+    │ CCTP burn / receive           │
+    ▼                               │
+Circle CCTP v2 ◄────────────────────┘
+    │
+    │ Axelar GMP (RemoteMintAuth)
+    ▼
+RemoteRouter (EVM/Solana)
+    │
+    │ mint
+    ▼
+RemoteFusd (ERC-20 / SPL)
+    │
+    │ Axelar GMP (RemoteMintExecuted ack)
+    ▼
+MintRedeemController.confirm_remote_mint_executed()
+    │
+    ▼
+VaultAccounting.confirm_remote_mint_executed()
+  (clears pending_mint_auth_6 on ChainState)
+```
+
+---
+
+## 7. Cross-Chain Flows
+
+### 7.1 Deposit → Mint fUSD
 
 **Case A: User is on an EVM chain, wants fUSD on EVM**
 
@@ -699,7 +859,7 @@ Alice (Stellar)              MintRedeemController         VaultAccounting
     │◄─ 100 fUSD ───────────────────┤                          │
 ```
 
-### 8.2 Redeem fUSD → USDC
+### 7.2 Redeem fUSD → USDC
 
 ```
 Alice (Stellar)              MintRedeemController         VaultAccounting
@@ -718,7 +878,7 @@ Alice (Stellar)              MintRedeemController         VaultAccounting
     │◄─ 498.5 USDC ─────────────────┤                          │ (1.5M fee stays in settled_idle)
 ```
 
-### 8.3 Remote Mint (Stellar deposit → EVM fUSD)
+### 7.3 Remote Mint (Stellar deposit → EVM fUSD)
 
 ```
 Alice (Stellar)              MintRedeemController    VaultAccounting     RemoteRouter (Base)
@@ -741,7 +901,7 @@ Alice (Stellar)              MintRedeemController    VaultAccounting     RemoteR
     │                               │                     │ outstanding_supply_6 += 100M
 ```
 
-### 8.4 Strategy Allocation
+### 7.4 Strategy Allocation
 
 ```
 AllocationManager (Stellar)        CCTP          xycLoans / deFindex (Stellar)
@@ -769,9 +929,9 @@ be repaired) and for the xycLoans/deFindex adapter design.
 
 ---
 
-## 9. Cross-Chain Operations — Real Implementation and Known Gaps
+## 8. Cross-Chain Operations — Real Implementation and Known Gaps
 
-§4.4/§4.5 and §8 describe how CCTP and Axelar GMP work in general and show the
+§4.4/§4.5 and §7 describe how CCTP and Axelar GMP work in general and show the
 message-level flows. This section states, concretely, which of those code paths are
 real today, what they are verified against, and what is not yet done — because the
 two facts below are easy to blur together and must not be:
@@ -843,119 +1003,7 @@ return value an earlier draft had assumed).
 
 ---
 
-## 10. Financial Invariants and Per-Vault Accounting
-
-### 10.1 The fUSD Solvency Invariant
-
-`VaultAccounting.check_invariant_gs()` is called at the end of every state mutation.
-If it fails, the entire transaction panics and no state is committed.
-
-```
-                    ┌─────────────────────────────────────────────┐
-                    │          ASSETS (6-decimal USDC)            │
-                    │                                             │
-                    │  settled_idle_usdc_6                        │
-                    │  + settled_spoke_escrow_usdc_6              │
-                    │  + total_strategy_value_6                   │
-                    │                                             │
-                    │  ≥  total_liabilities_6   (basic solvency)  │
-                    │                                             │
-                    │  AND                                        │
-                    │                                             │
-                    │  settled_idle_usdc_6                        │
-                    │  ≥  total_liabilities_6 * reserve_bps       │
-                    │     ─────────────────────────────           │
-                    │              10_000          (liquidity floor)│
-                    └─────────────────────────────────────────────┘
-```
-
-In Rust:
-
-```rust
-fn check_invariant_gs(gs: &GlobalState) -> bool {
-    // settled_idle has already been reduced by pending_outbound in
-    // burn_liability_for_redemption — no double-subtraction.
-    let total_assets = gs.settled_idle_usdc_6
-        .saturating_add(gs.settled_spoke_escrow_usdc_6)
-        .saturating_add(gs.total_strategy_value_6);
-
-    let basic_solvency = total_assets >= gs.total_liabilities_6;
-
-    let required_idle = gs.total_liabilities_6
-        .saturating_mul(gs.required_reserve_bps as i128) / 10_000;
-    let liquidity_ok = gs.settled_idle_usdc_6 >= required_idle;
-
-    basic_solvency && liquidity_ok
-}
-```
-
-### 10.2 Per-Vault Financial Accounting (NAV Vaults)
-
-**Status: Implemented & Tested.**
-
-Every vault deployed by the vault factory (§6) gets its own `VaultAccounting`
-instance, so the invariant above is checked independently per vault — one vault's
-accounting can never mask another's.
-
-For a fUSD-style vault, `GlobalState` carries three distinct notions of value:
-
-| Figure | Meaning | Applies to |
-|--------|---------|-----------|
-| **Assets (NAV)** | `settled_idle_usdc_6 + settled_spoke_escrow_usdc_6 + total_strategy_value_6` — what the vault actually holds or has deployed | All vaults (`nav_assets_6()`) |
-| **Liabilities** | `total_liabilities_6` — fUSD minted and outstanding against a fixed 1:1 claim | fUSD-style (peg) vaults only |
-| **Investor equity** | NAV itself — there is no separate liability figure once a vault is share-based | Share-NAV vaults (§7) |
-
-A share-NAV vault's `total_liabilities_6` and `mint_allowance_6` fields exist in the
-same `GlobalState` struct but are never written by that vault's own code path: the
-new `record_local_withdrawal` function mirrors `record_local_deposit` in reverse
-and, by design, never touches either field (see the function's own doc comment in
-`vault-accounting/src/lib.rs`). A share vault's `check_invariant_gs` therefore holds
-**trivially and harmlessly** — `total_assets >= 0` and `settled_idle >= 0` — because
-it never exercises the liability path at all; NAV simply floats with
-`nav_assets_6()`, and ownership is tracked entirely in `vault-share-token`'s supply
-and balances instead.
-
-**No-double-counting discipline**, consistent across both controller contracts:
-
-- A redemption fee is retained in `settled_idle_usdc_6` rather than swept to a
-  separate balance — the same pattern in both `mint-redeem-controller`'s
-  `burn_liability_for_redemption` (fUSD) and `vault-share-controller`'s
-  `redeem_shares` (NAV vaults).
-- An outbound reservation for a pending redemption (`pending_outbound_usdc_6`) is
-  created once when a redemption is initiated and cleared once when it settles — it
-  cannot simultaneously back a new strategy allocation while it is outstanding,
-  because `move_idle_to_strategy` draws only from `settled_idle_usdc_6`, which has
-  already been reduced by the reservation.
-
-### 10.3 Loss Recognition
-
-**Status: Implemented & Tested.** `vault-accounting::report_strategy_value`.
-
-A strategy's tracked value is replaced wholesale by each `report_strategy_value`
-call, but gains and losses are **not** treated symmetrically — and that asymmetry
-is the governing principle, not an oversight:
-
-- A **gain** (`new_value_6 > old_value`) is bounded by `max_yield_per_epoch_6`, a
-  circuit breaker against a compromised or buggy Allocator key instantly
-  fabricating backing in a single call. Cumulative gains within an epoch
-  (`yield_credited_this_epoch_6`) are tracked and the call reverts
-  (`"yield exceeds per-epoch cap"`) if the cap would be exceeded; the counter resets
-  once `epoch_length_ledgers` have elapsed.
-- A **loss** (`new_value_6 < old_value`) is **never rate-limited**. It is reflected
-  immediately and in full, unconditionally, and then `check_invariant_gs` is
-  re-evaluated against the reduced figure.
-
-**The principle stated explicitly**: genuine losses must always be recordable, even
-when recording them would otherwise breach a risk threshold — a loss cap would let
-the vault's reported backing silently drift ahead of its real backing, which would
-make the solvency invariant in §10.1 meaningless as a safety property. Only new
-*risk-taking* (a gain being credited, or new principal being deployed via
-`move_idle_to_strategy`'s debt-ceiling check) may be restricted after a breach or
-near a cap — never the recognition of a loss that has already happened.
-
----
-
-## 11. Governance and Roles
+## 9. Governance and Roles
 
 **Status today: Planned, Not Started as a deployed system.** Every contract in this
 codebase (`fusd-token`, `vault-accounting`, `mint-redeem-controller`, `vault-factory`,
@@ -1014,7 +1062,7 @@ unless this document says otherwise.
 | Guardian | Cannot mint, raise caps, upgrade, or add chains — even during incident |
 | Manager | Cannot set fee_recipient, add strategies, mint, or alter liabilities |
 | Trader | Cannot register routes/guards, change caps/reserves, or create mint allowance |
-| CCTP Relayer | Cannot alter amount or recipient of the CCTP message. Implemented today as a single admin-appointed address (`MintRedeemController.set_relayer`) — this bounds *who* can submit a settlement. The recommended path, `receive_cctp_settlement_v2`, now computes the credited amount as a real balance delta against the real `MessageTransmitter.receive_message` interface (see §9) rather than trusting a caller-supplied figure, closing the amount-injection gap the original `receive_cctp_settlement` function still has. The remaining open gap on both functions is that `source_sender` is not yet cross-checked against `ChainState.remote_router` (§9) |
+| CCTP Relayer | Cannot alter amount or recipient of the CCTP message. Implemented today as a single admin-appointed address (`MintRedeemController.set_relayer`) — this bounds *who* can submit a settlement. The recommended path, `receive_cctp_settlement_v2`, now computes the credited amount as a real balance delta against the real `MessageTransmitter.receive_message` interface (see §8) rather than trusting a caller-supplied figure, closing the amount-injection gap the original `receive_cctp_settlement` function still has. The remaining open gap on both functions is that `source_sender` is not yet cross-checked against `ChainState.remote_router` (§8) |
 | Axelar Relayer | Gateway verification is the security boundary; relayer is operational only |
 
 **What exists today, concretely**: a per-contract `Admin` address, checked and
@@ -1027,7 +1075,7 @@ contract's own `initialize` call and can differ from every other contract's admi
 
 ---
 
-## 12. Strategy Adapters
+## 10. Strategy Adapters
 
 **Status: Implemented & Tested** (unit-level, all three adapters); `xycloans-adapter`
 and `defindex-adapter` are also **Real-Testnet-Deployed** (deployed to Stellar
@@ -1069,7 +1117,7 @@ panic message naming the reason: Blend V2's backstop was drained in the August 2
 Comet AMM exploit and cannot be repaired. This is "retained, not active," not a
 supported route — do not register a `blend-adapter` instance against live funds.
 `xycloans-adapter` and `defindex-adapter` are the active strategy adapters; see
-§8.4 for the allocation flow.
+§7.4 for the allocation flow.
 
 ### Residual risk: registration-time-only asset validation
 
@@ -1083,20 +1131,20 @@ would detect the drift automatically — the next `report_strategy_value` call w
 simply be trusted. This is a **governance-trust assumption inherent to the current
 design, not a bug**: the adapter's own admin is trusted not to redirect it after
 registration. It is a residual risk, stated here rather than left implicit; see
-§16 for the operational mitigation (`set_strategy_flags`/`deposit_enabled`) and the
+§14 for the operational mitigation (`set_strategy_flags`/`deposit_enabled`) and the
 re-qualification process this implies.
 
 ---
 
-## 13. dApp Architecture (Target Design)
+## 11. dApp Architecture (Target Design)
 
 **Status: Planned, Not Started.** Nothing in this section exists as code in this
 repository today — no `apps/` directory, no Next.js project, no Node.js backend.
 It is kept here as the intended frontend/backend architecture for when that work
-begins; see §14 for the current, honest state of developer-facing infrastructure
+begins; see §12 for the current, honest state of developer-facing infrastructure
 (`packages/sdk`).
 
-### 13.1 Frontend Stack
+### 11.1 Frontend Stack
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -1147,7 +1195,7 @@ interface AppSession {
 }
 ```
 
-### 13.2 Backend and Indexer
+### 11.2 Backend and Indexer
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -1184,7 +1232,7 @@ interface AppSession {
 └────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 13.3 Transaction State Machine
+### 11.3 Transaction State Machine
 
 Every cross-chain operation produces a status record that the dApp polls and displays.
 
@@ -1230,24 +1278,24 @@ source_tx_pending_signature ──────────► source_tx_submitte
 
 ---
 
-## 14. Developer Infrastructure
+## 12. Developer Infrastructure
 
 **Status: Planned, Not Started.** No indexer, SDK, or public API exist today. A
 `packages/sdk` directory exists in this repository (`packages/sdk/src/`), but it is
 currently **empty** — no package manifest, no published interface, no code.
 
-The intended scope, once built, mirrors §13's target backend:
+The intended scope, once built, mirrors §11's target backend:
 
 - **Vault discovery** — enumerate vaults deployed by `vault-factory`
   (`list_vaults`/`vault`/`vault_count` already exist on-chain and are readable
   today without an SDK, via direct contract calls; the SDK's job would be to wrap
   that in a typed client).
-- **Ownership reads** — balances and NAV for both the fUSD peg (§5) and NAV-per-share
-  vaults (§7), including the proportional-ownership math in §7 so a consumer does
+- **Ownership reads** — balances and NAV for both the fUSD peg (§6) and NAV-per-share
+  vaults (§5.2), including the proportional-ownership math in §5.2 so a consumer does
   not have to reimplement the mint/burn formulas client-side.
 - **CCTP/GMP operation-status tracking** — correlating a user-initiated deposit or
   redemption with its CCTP attestation state and Axelar GMP delivery state, the
-  same status-tracking role §13.3's transaction state machine describes for the
+  same status-tracking role §11.3's transaction state machine describes for the
   (also not-yet-built) dApp.
 
 None of this should be read as implemented. The only thing that exists today under
@@ -1255,28 +1303,28 @@ None of this should be read as implemented. The only thing that exists today und
 
 ---
 
-## 15. Security and Production Deployment
+## 13. Security and Production Deployment
 
-### 15.1 Security Properties
+### 13.1 Security Properties
 
 | Property | Mechanism | Where enforced |
 |----------|-----------|---------------|
-| No relayer-injectable amount | Balance delta, not param | `MintRedeemController.receive_cctp_settlement_v2()` (the original `receive_cctp_settlement()` still trusts a caller-supplied mock amount — see §9) |
+| No relayer-injectable amount | Balance delta, not param | `MintRedeemController.receive_cctp_settlement_v2()` (the original `receive_cctp_settlement()` still trusts a caller-supplied mock amount — see §8) |
 | Mint auth replay protection | `consumed_hashes` set (Persistent, 5yr TTL) | `VaultAccounting` + EVM `usedMintAuths` map |
 | Expired mint auth rejection | `block.timestamp < expiryTimestamp` | EVM `RemoteRouter.execute()` |
 | Unknown hub rejection | `srcChain == hubChain && srcAddr == hubAddr` | EVM `RemoteRouter.execute()` |
-| Unvalidated GMP rejection | `validateContractCall()` must return true FIRST | EVM `RemoteRouter.execute()` (CEI order, now via the real inherited `AxelarExecutable` — see §9) |
+| Unvalidated GMP rejection | `validateContractCall()` must return true FIRST | EVM `RemoteRouter.execute()` (CEI order, now via the real inherited `AxelarExecutable` — see §8) |
 | Collateral release race guard | `panic if pending_mint_auth_6 > 0` | `VaultAccounting.record_spoke_collateral_released()` |
 | No double-mint on fast credit | `pending_fast_credit -= amount` (no allowance increase) | `VaultAccounting.finalize_fast_credit()` |
 | Stuck ack recovery | `force_reconcile_mint_auth` after timeout | `VaultAccounting` (governance callable after `mint_auth_ack_timeout_ledgers`) |
 | Fee recipient separation | `manager_set_fees` only accepts rate fields | `MintRedeemController` |
 | Fee version guard | caller passes `min_fee_version`; reverts if stale | `MintRedeemController` |
-| Solvency invariant | `check_invariant_gs` panics on breach | Every `VaultAccounting` mutation (one instance per vault — §10.2) |
+| Solvency invariant | `check_invariant_gs` panics on breach | Every `VaultAccounting` mutation (one instance per vault — §5.3.2) |
 | Route version binding | `route.version == caller_version` | `AllocationManager.execute_bridge_route()` |
-| Floor-only share redemption | `burn_for_withdrawal` floors, never rounds up | `vault-share-token` (§7) |
+| Floor-only share redemption | `burn_for_withdrawal` floors, never rounds up | `vault-share-token` (§5.2) |
 | Admin/controller dual check | Address equality check AND `require_auth()`, both layers | Every `auth_admin`/`auth_controller`/`auth_allocator`/`auth_relayer` helper in every contract |
 
-### 15.2 Trust Boundaries
+### 13.2 Trust Boundaries
 
 Every privileged call in this codebase is gated by **two independent layers**,
 consistently, across every contract: (1) an application-level check that the
@@ -1293,7 +1341,7 @@ This pattern is applied uniformly: `vault-factory::auth_admin`,
 strategy adapter's own admin/operator checks all follow the identical two-layer
 shape.
 
-### 15.3 Threat Modeling Status
+### 13.3 Threat Modeling Status
 
 **No formal STRIDE (or equivalent) threat-modeling document exists.** Security
 reasoning today lives informally in code comments and test names, tagged with
@@ -1306,7 +1354,7 @@ security reasoning — but it is ad hoc, distributed across the codebase rather 
 collected into a standalone risk register, and has not been organized into a
 formal threat model.
 
-### 15.4 Mainnet and Production Status
+### 13.4 Mainnet and Production Status
 
 **Nothing in this repository is deployed to mainnet, and no mainnet cross-chain
 transfer or mainnet strategy activation has occurred.** Everything mainnet-related
@@ -1315,19 +1363,19 @@ strategy activation, and a public mainnet application — is target/future work,
 current state. The only real deployments that exist today are the Stellar
 **testnet** deployments of `fusd-token`, `vault-accounting`, and
 `mint-redeem-controller` documented in [`docs/POC_GUIDE.md`](POC_GUIDE.md), plus the
-`xycloans-adapter`/`defindex-adapter` testnet deployments noted in §12 — all
-testnet, all exercising local (non-cross-chain) flows only, per §9's distinction.
+`xycloans-adapter`/`defindex-adapter` testnet deployments noted in §10 — all
+testnet, all exercising local (non-cross-chain) flows only, per §8's distinction.
 
 ---
 
-## 16. Maintenance and Release Policy
+## 14. Maintenance and Release Policy
 
 This section is the maintenance policy for this repository, written for long-term
 open-source maintenance of financial infrastructure. It covers contract maintenance
 and cross-chain compatibility maintenance — the two kinds of maintenance this
 repository actually has code for today. Developer-tooling maintenance (SDK/CLI/API/
 docs) and operational maintenance (indexers/keepers/monitoring/relayers) are listed
-for completeness but are **target scope** — see §13–§14 — since there is no shipped
+for completeness but are **target scope** — see §11–§12 — since there is no shipped
 tooling or operational infrastructure to maintain yet.
 
 ### Scope split
@@ -1336,9 +1384,9 @@ tooling or operational infrastructure to maintain yet.
 |---|---|---|
 | Contract maintenance | Soroban accounting, custody, ownership, governance, strategy adapters | Exists — this is the bulk of this repository |
 | Cross-chain compatibility maintenance | CCTP/Axelar interfaces, EVM routers | Exists — see below |
-| Developer tooling maintenance | SDK/CLI/API/docs | Target scope only (§14) — nothing to maintain yet |
-| Operational maintenance | Indexers/keepers/monitoring/relayers | Target scope only (§13) — nothing to maintain yet |
-| Security maintenance | Vulnerability handling, remediation, release qualification | Exists in practice (see below); not formalized as a standalone document (§15.3) |
+| Developer tooling maintenance | SDK/CLI/API/docs | Target scope only (§12) — nothing to maintain yet |
+| Operational maintenance | Indexers/keepers/monitoring/relayers | Target scope only (§11) — nothing to maintain yet |
+| Security maintenance | Vulnerability handling, remediation, release qualification | Exists in practice (see below); not formalized as a standalone document (§13.3) |
 
 ### Stellar/Soroban compatibility
 
@@ -1364,7 +1412,7 @@ domain configuration, Iris attestation API changes, fee semantics, and finality
 thresholds. A Circle-side integration change (a new contract version, a domain
 reassignment, an attestation API change) should be reviewed before the
 corresponding route stays enabled — this repository's CCTP interfaces are
-hand-verified against a specific snapshot of Circle's deployed source (§9), and
+hand-verified against a specific snapshot of Circle's deployed source (§8), and
 Circle shipping a new version does not automatically make this repository's
 interfaces correct against it.
 
@@ -1381,7 +1429,7 @@ Axelar's current published testnet config.
 ### Strategy adapter maintenance
 
 Track approved provider versions and underlying exposure per adapter. The
-registration-time-only asset-validation gap documented in §12 is the specific
+registration-time-only asset-validation gap documented in §10 is the specific
 venue-drift risk this maintenance process exists to catch procedurally, since the
 contracts do not catch it automatically. The operational lever already built for
 this is `AllocationManager::set_strategy_flags`'s `deposit_enabled` field: disabling
@@ -1435,12 +1483,12 @@ completing one does not imply the next has happened:
    (§4.1), then `stellar contract optimize`
 4. Deployment manifest (recorded addresses/hashes)
 5. Actual contract deployment — real, for three Stellar contracts and two strategy
-   adapters today, per [`docs/POC_GUIDE.md`](POC_GUIDE.md) and §12/§15.4
+   adapters today, per [`docs/POC_GUIDE.md`](POC_GUIDE.md) and §10/§13.4
 6. Strategy qualification — an adapter actually approved for live allocation
 7. Cross-chain route qualification — a CCTP/Axelar route actually exercised
-   end-to-end, which per §9 has not happened yet for any route
-8. SDK publication (future — §14)
-9. Mainnet activation (future — §15.4)
+   end-to-end, which per §8 has not happened yet for any route
+8. SDK publication (future — §12)
+9. Mainnet activation (future — §13.4)
 
 Do not describe an artifact as independently attested or verified beyond what
 [`docs/POC_GUIDE.md`](POC_GUIDE.md)'s own testnet deployment records actually show.
@@ -1450,7 +1498,7 @@ Do not describe an artifact as independently attested or verified beyond what
 A practical flow this repository follows in spirit even without a formal document:
 report → triage → remediate → regression-test → release, prioritizing risks that
 involve investor funds, custody, double-issuance, or replay — the same categories
-the informal `CC-CRIT`/`CC-HIGH`/`CC-MED` tags in §15.3 already track. Any fix
+the informal `CC-CRIT`/`CC-HIGH`/`CC-MED` tags in §13.3 already track. Any fix
 touching accounting, custody, or authorization should go through the regression
 testing described above under "Financial accounting maintenance" before release,
 regardless of how the issue was found.
@@ -1466,7 +1514,7 @@ exists to protect.
 
 ---
 
-## 17. Deliverable Traceability
+## 15. Deliverable Traceability
 
 Status data below reflects direct code and test inspection as of 2026-11-15, and is
 not altered by this document — it names, for each deliverable, the section of this
@@ -1474,30 +1522,30 @@ document where the corresponding implementation (or honest gap) is described.
 
 | ID | Description | Status | Evidence | Section |
 |----|--------------|--------|----------|---------|
-| D1.1 | Vault Factory | Implemented & Tested | `vault-factory::create_vault` | §6 [Independent Vault Factory](#6-independent-vault-factory) |
-| D1.2 | Per-vault accounting/asset protection | Implemented & Tested | `vault-accounting::check_invariant_gs`, structural per-vault isolation | §10.2 [Per-Vault Financial Accounting](#102-per-vault-financial-accounting-nav-vaults) |
-| D1.3 | Ownership, shares, redemption | Implemented & Tested | `vault-share-token`, `vault-share-controller` | §7 [Ownership and Redemption](#7-ownership-and-redemption--nav-per-share-model) |
-| D1.4 | Base-to-Stellar CCTP | Implemented & Tested against interface-accurate mocks; not yet executed on live testnet | `receive_cctp_settlement_v2` | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D1.5 | Stellar USDC settlement/crediting | Implemented & Tested | `record_inbound_settlement`, replay-guarded | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D1.6 | Axelar confirmation/ack | Implemented & Tested against interface-accurate mocks; EVM side uses real upstream `AxelarExecutable` | `send_remote_mint_auth_gmp`/`execute_gmp`, `RemoteRouter.sol` | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D1.7 | Cross-chain tracking/recovery | Mock-Based Prototype; retry/remint path currently unreachable from the real synchronous CCTP send (kept as forward-compatible plumbing) | `force_reconcile_mint_auth` | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D1.8 | End-to-end Testnet infrastructure | Partial: 3 Stellar contracts genuinely deployed+transacted on testnet (local flow only); no EVM spoke deployment or cross-chain round trip executed yet | `docs/POC_GUIDE.md` deployment records | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D2.1 | Governance, roles, timelocks | Planned, Not Started | flat single-admin model only; no RoleRegistry/Timelock contract exists | §11 [Governance and Roles](#11-governance-and-roles) |
-| D2.2 | Strategy allocation/risk controls | Implemented & Tested | `allocation-manager`, debt ceilings, per-epoch yield cap | §12 [Strategy Adapters](#12-strategy-adapters) |
-| D2.3 | Reusable strategy adapter framework | Implemented & Tested | shared `StrategyAdapterInterface` across 3 adapters | §12 [Strategy Adapters](#12-strategy-adapters) |
-| D2.4 | Stellar yield strategy integration | Implemented & Tested (unit); `xycloans-adapter`/`defindex-adapter` also deployed to Stellar testnet (not necessarily executed) | `xycloans-adapter`, `defindex-adapter` | §12 [Strategy Adapters](#12-strategy-adapters) |
-| D2.5 | Cross-chain CCTP withdrawals | Implemented & Tested against interface-accurate mocks | `accept_spoke_burn` | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D2.6 | Ethereum and Arbitrum integration | Depends on External Infrastructure / Planned: router is chain-agnostic by construction, no deployed instance on either network | `RemoteRouter.sol` | §9 [Cross-Chain Operations](#9-cross-chain-operations--real-implementation-and-known-gaps) |
-| D2.7 | Cross-chain indexer and monitoring | Planned, Not Started | — | §14 [Developer Infrastructure](#14-developer-infrastructure) |
-| D2.8 | Vault management application | Planned, Not Started | — | §14 [Developer Infrastructure](#14-developer-infrastructure) |
-| D2.9 | STRIDE threat modeling | Planned, Not Started as a formal artifact (informal security reasoning exists in code) | `CC-CRIT-1`/`CC-HIGH-1-3`/`CC-MED-1-2`/`CRIT-1` tags | §15.3 [Threat Modeling Status](#15-security-and-production-deployment) |
-| D3.1 | Mainnet vault/governance deployment | Planned, Not Started | — | §15.4 [Security and Production Deployment](#15-security-and-production-deployment) |
-| D3.2 | Mainnet cross-chain transfers | Planned, Not Started | — | §15.4 [Security and Production Deployment](#15-security-and-production-deployment) |
-| D3.3 | Mainnet yield strategy activation | Planned, Not Started | — | §15.4 [Security and Production Deployment](#15-security-and-production-deployment) |
-| D3.4 | Public TypeScript SDK | Planned, Not Started (`packages/sdk` exists, empty) | — | §14 [Developer Infrastructure](#14-developer-infrastructure) |
-| D3.5 | Cross-chain SDK/operation tracking | Planned, Not Started | — | §14 [Developer Infrastructure](#14-developer-infrastructure) |
-| D3.6 | Public accounting API | Planned, Not Started | — | §14 [Developer Infrastructure](#14-developer-infrastructure) |
-| D3.7 | Mainnet application + open-source release | Planned, Not Started | — | §15.4 [Security and Production Deployment](#15-security-and-production-deployment) |
+| D1.1 | Vault Factory | Implemented & Tested | `vault-factory::create_vault` | §5.1 [Independent Vault Factory](#51-independent-vault-factory) |
+| D1.2 | Per-vault accounting/asset protection | Implemented & Tested | `vault-accounting::check_invariant_gs`, structural per-vault isolation | §5.3.2 [Per-Vault Financial Accounting](#532-per-vault-financial-accounting-nav-vaults) |
+| D1.3 | Ownership, shares, redemption | Implemented & Tested | `vault-share-token`, `vault-share-controller` | §5.2 [Ownership and Redemption](#52-ownership-and-redemption--nav-per-share-model) |
+| D1.4 | Base-to-Stellar CCTP | Implemented & Tested against interface-accurate mocks; not yet executed on live testnet | `receive_cctp_settlement_v2` | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D1.5 | Stellar USDC settlement/crediting | Implemented & Tested | `record_inbound_settlement`, replay-guarded | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D1.6 | Axelar confirmation/ack | Implemented & Tested against interface-accurate mocks; EVM side uses real upstream `AxelarExecutable` | `send_remote_mint_auth_gmp`/`execute_gmp`, `RemoteRouter.sol` | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D1.7 | Cross-chain tracking/recovery | Mock-Based Prototype; retry/remint path currently unreachable from the real synchronous CCTP send (kept as forward-compatible plumbing) | `force_reconcile_mint_auth` | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D1.8 | End-to-end Testnet infrastructure | Partial: 3 Stellar contracts genuinely deployed+transacted on testnet (local flow only); no EVM spoke deployment or cross-chain round trip executed yet | `docs/POC_GUIDE.md` deployment records | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D2.1 | Governance, roles, timelocks | Planned, Not Started | flat single-admin model only; no RoleRegistry/Timelock contract exists | §9 [Governance and Roles](#9-governance-and-roles) |
+| D2.2 | Strategy allocation/risk controls | Implemented & Tested | `allocation-manager`, debt ceilings, per-epoch yield cap | §10 [Strategy Adapters](#10-strategy-adapters) |
+| D2.3 | Reusable strategy adapter framework | Implemented & Tested | shared `StrategyAdapterInterface` across 3 adapters | §10 [Strategy Adapters](#10-strategy-adapters) |
+| D2.4 | Stellar yield strategy integration | Implemented & Tested (unit); `xycloans-adapter`/`defindex-adapter` also deployed to Stellar testnet (not necessarily executed) | `xycloans-adapter`, `defindex-adapter` | §10 [Strategy Adapters](#10-strategy-adapters) |
+| D2.5 | Cross-chain CCTP withdrawals | Implemented & Tested against interface-accurate mocks | `accept_spoke_burn` | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D2.6 | Ethereum and Arbitrum integration | Depends on External Infrastructure / Planned: router is chain-agnostic by construction, no deployed instance on either network | `RemoteRouter.sol` | §8 [Cross-Chain Operations](#8-cross-chain-operations--real-implementation-and-known-gaps) |
+| D2.7 | Cross-chain indexer and monitoring | Planned, Not Started | — | §12 [Developer Infrastructure](#12-developer-infrastructure) |
+| D2.8 | Vault management application | Planned, Not Started | — | §12 [Developer Infrastructure](#12-developer-infrastructure) |
+| D2.9 | STRIDE threat modeling | Planned, Not Started as a formal artifact (informal security reasoning exists in code) | `CC-CRIT-1`/`CC-HIGH-1-3`/`CC-MED-1-2`/`CRIT-1` tags | §13.3 [Threat Modeling Status](#13-security-and-production-deployment) |
+| D3.1 | Mainnet vault/governance deployment | Planned, Not Started | — | §13.4 [Security and Production Deployment](#13-security-and-production-deployment) |
+| D3.2 | Mainnet cross-chain transfers | Planned, Not Started | — | §13.4 [Security and Production Deployment](#13-security-and-production-deployment) |
+| D3.3 | Mainnet yield strategy activation | Planned, Not Started | — | §13.4 [Security and Production Deployment](#13-security-and-production-deployment) |
+| D3.4 | Public TypeScript SDK | Planned, Not Started (`packages/sdk` exists, empty) | — | §12 [Developer Infrastructure](#12-developer-infrastructure) |
+| D3.5 | Cross-chain SDK/operation tracking | Planned, Not Started | — | §12 [Developer Infrastructure](#12-developer-infrastructure) |
+| D3.6 | Public accounting API | Planned, Not Started | — | §12 [Developer Infrastructure](#12-developer-infrastructure) |
+| D3.7 | Mainnet application + open-source release | Planned, Not Started | — | §13.4 [Security and Production Deployment](#13-security-and-production-deployment) |
 
 ---
 
@@ -1513,19 +1561,19 @@ frgmnt_stellar/
 │   │   │   └── src/lib.rs
 │   │   ├── mint-redeem-controller/  fUSD peg user entry point
 │   │   │   └── src/lib.rs
-│   │   ├── vault-factory/           Deploys+wires a fresh vault's 4 contracts (§6)
+│   │   ├── vault-factory/           Deploys+wires a fresh vault's 4 contracts (§5.1)
 │   │   │   └── src/lib.rs
-│   │   ├── vault-share-token/       NAV-per-share ownership token (§7)
+│   │   ├── vault-share-token/       NAV-per-share ownership token (§5.2)
 │   │   │   └── src/lib.rs
-│   │   ├── vault-share-controller/  NAV-per-share vault user entry point (§7)
+│   │   ├── vault-share-controller/  NAV-per-share vault user entry point (§5.2)
 │   │   │   └── src/lib.rs
 │   │   ├── allocation-manager/      Strategy orchestration (idle USDC <-> adapters)
 │   │   │   └── src/lib.rs
-│   │   ├── xycloans-adapter/        Active adapter — Real-Testnet-Deployed (§12)
+│   │   ├── xycloans-adapter/        Active adapter — Real-Testnet-Deployed (§10)
 │   │   │   └── src/lib.rs
-│   │   ├── defindex-adapter/        Active adapter — Real-Testnet-Deployed (§12)
+│   │   ├── defindex-adapter/        Active adapter — Real-Testnet-Deployed (§10)
 │   │   │   └── src/lib.rs
-│   │   └── blend-adapter/           Retained, not active — deprecation-gated (§12)
+│   │   └── blend-adapter/           Retained, not active — deprecation-gated (§10)
 │   │       └── src/lib.rs
 │   └── evm/
 │       ├── lib/                     Vendored: axelar-gmp-sdk-solidity, evm-cctp-contracts,
@@ -1533,15 +1581,15 @@ frgmnt_stellar/
 │       ├── src/
 │       │   ├── RemoteFusd.sol       ERC-20 fUSD
 │       │   ├── RemoteRouter.sol     EVM spoke router (inherits real AxelarExecutable)
-│       │   ├── interfaces/          ICCTP.sol (hand-written, source-verified — §9)
+│       │   ├── interfaces/          ICCTP.sol (hand-written, source-verified — §8)
 │       │   └── mocks/               MockCCTP.sol · MockAxelarGateway.sol
 │       └── test/
 │           └── CrossChainFlow.t.sol Foundry integration tests
 ├── packages/
-│   └── sdk/                         Empty — target scope only (§14)
+│   └── sdk/                         Empty — target scope only (§12)
 ├── docs/
 │   ├── ARCHITECTURE.md              ← this document
 │   ├── CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md   full contract spec
 │   └── POC_GUIDE.md                 testnet deployment + demo txs
-└── Cargo.toml                       Rust workspace (soroban-sdk pinned 21.7.1 — §16)
+└── Cargo.toml                       Rust workspace (soroban-sdk pinned 21.7.1 — §14)
 ```
