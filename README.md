@@ -101,7 +101,7 @@ sequenceDiagram
 
     M->>A: allocate idle USDC to a registered strategy adapter
     A->>H: report_strategy_value with rate-limited gains and uncapped losses
-    Note over M,A: Implemented. xycloans-adapter and defindex-adapter are active; blend-adapter is retained but deliberately inert
+    Note over M,A: Implemented. xycloans-adapter and defindex-adapter are active, while blend-adapter is retained but deliberately inert
 
     I->>H: redeem_shares locally, or burn fUSD and CCTP-redeem cross-chain
     H->>H: check_invariant_gs, assets at least equal to liabilities plus a liquidity floor
