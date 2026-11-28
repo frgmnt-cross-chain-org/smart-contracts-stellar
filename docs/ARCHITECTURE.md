@@ -65,9 +65,11 @@ Frgmnt is open, multi-manager, cross-chain vault infrastructure. **Stellar is th
 canonical accounting hub**: every unit of value this system backs is ultimately
 counted by a Soroban contract on Stellar, and no spoke chain can create or destroy
 that accounting on its own authority. EVM chains (and, per §6.3, eventually Solana)
-are **execution spokes** — places where users deposit collateral, receive tokens,
-and where strategies execute — but never the source of truth for how much exists or
-who owns it.
+are **spokes** — places where users deposit collateral and receive tokens, settled
+back to Stellar via CCTP and Axelar GMP — but never the source of truth for how much
+exists or who owns it. Strategy execution itself is Stellar-native in this repository
+today (§10): no EVM-side strategy adapter exists yet, though the shared
+`StrategyAdapterInterface` (§10) does not structurally preclude one being added later.
 
 On top of that hub-and-spoke transport (§4), this repository implements an **open
 vault-factory layer** (§5): any factory admin can call `vault-factory::create_vault`
