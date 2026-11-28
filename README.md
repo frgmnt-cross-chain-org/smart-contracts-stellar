@@ -2,9 +2,10 @@
 
 Frgmnt builds developer infrastructure for cross-chain, vault-based asset management,
 with **Stellar as the canonical accounting hub** and EVM chains as external liquidity
-sources and settlement spokes — where investors deposit and redeem, bridged to Stellar
-via Circle CCTP and Axelar GMP. Strategy execution itself is Stellar-native today (§6.1);
-no EVM-side strategy adapter exists in this repository yet.
+sources and supported execution environments, bridged to Stellar via Circle CCTP and
+Axelar GMP. (This paragraph describes the full project; see
+[§6, Current Implementation](#6-current-implementation) for exactly what is built
+today versus still a target.)
 
 This repository is Frgmnt's Stellar-centered body of work. It does not depend on, nor
 does it duplicate, any other Frgmnt codebase.
