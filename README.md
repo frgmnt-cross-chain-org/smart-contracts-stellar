@@ -1,6 +1,6 @@
 # Frgmnt — Cross-Chain Asset-Management Infrastructure on Stellar
 
-Frgmnt builds developer infrastructure for cross-chain, vault-based asset management,
+Frgmnt builds open infrastructure for cross-chain, vault-based asset management,
 with **Stellar as the canonical accounting hub** and EVM chains as external liquidity
 sources and supported execution environments, bridged to Stellar via Circle CCTP and
 Axelar GMP. (This paragraph describes the full project; see
