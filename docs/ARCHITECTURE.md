@@ -4,7 +4,7 @@
 > cross-chain vault infrastructure** — vault creation, per-vault accounting, NAV-per-share
 > ownership, strategy adapters, and the Stellar/EVM hub-and-spoke transport, independent
 > of any one product built on top of it. The specific case of **fUSD — a cross-chain,
-> yield-generating stablecoin built as this repository's reference vault** — is specified
+> USDC-backed stablecoin built as this repository's reference vault** — is specified
 > in full in
 > [`CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md`](CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md): its 1:1-peg
 > accounting, its CCTP/Axelar message formats, and its strategy-adapter integration detail.
@@ -81,7 +81,7 @@ vault's funds (see §5.1).
 **fUSD is this repository's original, most complete reference vault** — not one of
 the vault factory's own deployments, and not a typical example of it. fUSD was built
 first, before the factory existed, as a single, fixed-1:1-peg stablecoin
-(`fusd-token`'s `mint`/`controller_burn`, always $1 in, 1 fUSD out — never a
+(`fusd-token`'s `controller_mint`/`controller_burn`, always $1 in, 1 fUSD out — never a
 floating NAV-per-share claim). It is the hand-built implementation that proved out
 the cross-chain accounting primitives this whole system depends on: real
 balance-delta CCTP settlement rather than a trusted relayer-supplied amount, the
@@ -178,7 +178,7 @@ instance. Built alongside it, this codebase also contains a second, more general
 layer — an **independent vault factory** that deploys arbitrary floating-NAV,
 share-based vaults (§5.1–§5.2) reusing the same Stellar/CCTP/Axelar hub-and-spoke
 transport described in §4, but with proportional ownership instead of a 1:1 peg.
-fUSD itself is unaffected: `fusd-token` keeps its fixed-peg `mint`/`controller_burn`
+fUSD itself is unaffected: `fusd-token` keeps its fixed-peg `controller_mint`/`controller_burn`
 interface unchanged. The dApp, Node.js indexer, and `Indexer`/`dApp` rows above
 describe **target scope only** — see §11–§12 for what actually exists today.
 
@@ -467,7 +467,7 @@ what that vault's own `initialize` call granted at creation time.
 
 fUSD itself (§6) is **not** a share token and is unaffected by anything in this
 section — it keeps its fixed 1:1 peg, minted and burned via `fusd-token`'s
-`mint`/`controller_burn`. The vault-factory layer (§5.1) instead gives each vault a
+`controller_mint`/`controller_burn`. The vault-factory layer (§5.1) instead gives each vault a
 genuinely different accounting model: proportional ownership against a floating
 net asset value (NAV), the same general shape this repo's own `defindex-adapter`
 already uses internally for its own share math.
