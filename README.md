@@ -366,9 +366,9 @@ actually hitting the failure/running the real command, not assumed):
    contract`. Use `stellar contract build` (optionally `--package <crate>` to build one
    contract) instead of raw `cargo build` for this target from now on.
 2. **`stellar contract optimize` is itself deprecated** in favor of `stellar contract
-   build --optimize`, which does both steps in one command — the per-contract
-   `stellar contract optimize --wasm ...` invocations below are the older,
-   still-functional-but-deprecated two-step path.
+   build --optimize`, which does both steps in one command — calling
+   `stellar contract optimize --wasm <file>` directly on an already-built artifact
+   still works but prints its own deprecation notice.
 
 `wasm32v1-none`, not `wasm32-unknown-unknown`, is still the correct target — on current
 Rust, `wasm32-unknown-unknown` produces a module the Soroban host rejects at deploy time

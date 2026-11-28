@@ -215,10 +215,14 @@ plain `cargo build --target wasm32v1-none --release` hard-fails with `error:
 soroban-sdk requires stellar-cli v25.2.0+ to build a contract`: the SDK's build script
 now requires being invoked through the `stellar` CLI wrapper (which sets build-metadata
 env vars such as `SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2`), not raw `cargo`.
-`stellar contract build --optimize` does the build and the optimize pass in one command
-— the older two-step `cargo build ... && stellar contract optimize --wasm ...` is
-deprecated (`stellar contract optimize` itself now prints a deprecation notice) but
-still works if invoked directly.
+`stellar contract build --optimize` does the build and the optimize pass in one command.
+The old first half of the two-step flow (`cargo build --target wasm32v1-none --release`)
+no longer works at all under `29.0.1` — confirmed by actually hitting the failure while
+rebuilding this workspace's own test fixtures, not assumed; `stellar contract build`
+(without `--optimize`) is the correct replacement for "just build." `stellar contract
+optimize --wasm <file>` on its own, given a file already built that way, still works —
+it just prints its own deprecation notice in favor of `stellar contract build
+--optimize`.
 
 **`wasm32v1-none`, not `wasm32-unknown-unknown`** — see `docs/POC_GUIDE.md` "Build
 reproducibility" for why (on current Rust, `wasm32-unknown-unknown` produces a module
