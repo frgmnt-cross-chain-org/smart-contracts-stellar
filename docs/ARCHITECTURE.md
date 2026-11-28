@@ -206,14 +206,25 @@ Soroban is Stellar's smart contract platform. Contracts are:
 Build target:
 
 ```bash
-cargo build --workspace --target wasm32v1-none --release
-stellar contract optimize --wasm target/wasm32v1-none/release/<contract>.wasm
+stellar contract build --optimize
 ```
+
+**Build via `stellar contract build`, not a bare `cargo build`** — since the
+`soroban-sdk 29.0.1` upgrade (verified 2026-11-28 by actually hitting the failure), a
+plain `cargo build --target wasm32v1-none --release` hard-fails with `error:
+soroban-sdk requires stellar-cli v25.2.0+ to build a contract`: the SDK's build script
+now requires being invoked through the `stellar` CLI wrapper (which sets build-metadata
+env vars such as `SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2`), not raw `cargo`.
+`stellar contract build --optimize` does the build and the optimize pass in one command
+— the older two-step `cargo build ... && stellar contract optimize --wasm ...` is
+deprecated (`stellar contract optimize` itself now prints a deprecation notice) but
+still works if invoked directly.
 
 **`wasm32v1-none`, not `wasm32-unknown-unknown`** — see `docs/POC_GUIDE.md` "Build
 reproducibility" for why (on current Rust, `wasm32-unknown-unknown` produces a module
 the Soroban host rejects at deploy time; `cargo test` never catches this since it runs
-natively). Verified by deploying to Stellar testnet — see
+natively, and neither does it catch the `stellar-cli` version requirement above — only
+an actual build/deploy attempt does). Verified by deploying to Stellar testnet — see
 `docs/CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md` §8.6.
 
 No cross-crate build order dependency: every hub contract that calls another declares a
@@ -1391,19 +1402,64 @@ tooling or operational infrastructure to maintain yet.
 ### Stellar/Soroban compatibility
 
 Track Stellar protocol upgrades, Soroban SDK releases, Rust toolchain changes, and
-storage TTL/archival behavior. `soroban-sdk` is currently pinned at `21.7.1`,
-workspace-wide, in the root `Cargo.toml`. This pin was evaluated against Axelar's
-own Soroban crates, which require a newer major `soroban-sdk` version; upgrading
-just to satisfy that dependency was found **not isolatable to a single crate** in
-this workspace — Cargo's dependency resolution would force the pin up for every
-crate in the workspace, not just the one that calls into Axelar. This is the
-concrete reason this repository uses hand-written interface traits
-(`contractclient`) for both Axelar and CCTP on the Soroban side instead of
-depending on upstream Soroban crates directly — the same anti-coupling discipline
-§4.1 describes for sibling in-repo contracts, applied here to avoid an unwanted
-workspace-wide SDK bump. Historical releases should remain reproducible against the
-pinned version; this repository does not commit to automatically upgrading pinned
-dependencies, and any future bump should be a deliberate, reviewed decision.
+storage TTL/archival behavior. `soroban-sdk` is currently pinned at `29.0.1`,
+workspace-wide, in the root `Cargo.toml`.
+
+**This pin was deliberately chosen to match Mainnet, not the newest publish —
+verified 2026-11-28:** `crates.io` reports `30.0.0` as the latest published
+`soroban-sdk` release, but Stellar's own
+[software-versions page](https://developers.stellar.org/docs/networks/software-versions)
+lists **Protocol 30 on Mainnet (since 2026-11-23) running Smart Contract Rust SDK
+`29.0.1`**, with Testnet ahead of Mainnet on the `30.0.0-rc.1` SDK (a release
+candidate, not yet a full stable release). `29.0.1` is the conservative,
+"match-production" choice: building against the exact SDK version the live network
+actually runs avoids both the staleness of an old pin and the risk of a
+days-old release the surrounding tool/dependency ecosystem hasn't caught up to yet.
+This replaces a prior `21.7.1` pin that had drifted roughly eight to nine major
+releases behind Mainnet by late 2026. The bump itself compiled and passed this
+workspace's own test suite (`cargo test --workspace`: 167/167, unchanged) with zero
+required source changes — every affected call site was merely *deprecated*, not
+broken — but it did surface two concrete build-process changes, one of which was
+worth fixing properly rather than leaving as a warning:
+
+1. **The deploy-target build command changed.** A bare
+   `cargo build --target wasm32v1-none --release` now hard-fails under `29.0.1`
+   (`error: soroban-sdk requires stellar-cli v25.2.0+ to build a contract` — the
+   SDK's build script now requires the `stellar` CLI wrapper's build-metadata env
+   vars). `stellar contract build --optimize` is the current correct command (see
+   §4.1) — this is exactly the kind of gap `cargo test` cannot surface, since tests
+   run natively rather than through this build path, confirmed by actually hitting
+   the failure rather than assumed.
+2. **`vault-factory`'s deployer call migrated off a deprecated API.**
+   `Deployer::deploy(wasm_hash)` is deprecated in `29.0.1` in favor of
+   `deploy_contract(ContractExecutable::Wasm(wasm_hash), constructor_args)`; since
+   none of the four contracts `vault-factory` deploys defines a `#[contract]`
+   constructor (each is wired via a separate, explicit `initialize()` call, as §5.1
+   describes), `()` is the correct no-op `constructor_args` value — behaviorally
+   identical to the old call, confirmed by the full test suite passing unchanged
+   after the migration.
+
+**Known, deliberately deferred follow-up**: `Events::publish(topics, data)` — used
+throughout every contract in this workspace for event emission — is also deprecated
+under `29.0.1` in favor of defining `#[contractevent]`-annotated event types, but
+remains fully functional (a warning, not an error). Migrating ~40 call sites across
+all 10 crates to the new event-type pattern was judged out of scope for an SDK
+version bump specifically (a cosmetic, non-breaking warning, not a correctness or
+compatibility issue) — tracked here as a known item for a future, dedicated pass
+rather than silently left undocumented.
+
+This pin was also reconsidered against Axelar's own Soroban crates (previously
+found, as of the `21.7.1` pin, to require `soroban-sdk ^25.3.1` — standard Cargo
+semver, so `>=25.3.1, <26.0.0`). `29.0.1` falls **outside** that range, so it does
+not satisfy Axelar's old stated requirement either — Axelar's crate has almost
+certainly moved its own requirement forward again since that finding, given how
+fast this SDK has moved, but **this repository has not re-verified what Axelar's
+current crate actually requires**, and should check that before switching off the
+hand-written `contractclient` interface traits this repository currently uses
+instead of depending on Axelar's Soroban crates directly. Historical releases should remain
+reproducible against whichever version they were built with; this repository does
+not commit to automatically upgrading pinned dependencies going forward, and any
+future bump should be a deliberate, reviewed decision — exactly as this one was.
 
 ### Circle CCTP maintenance
 
@@ -1479,8 +1535,7 @@ completing one does not imply the next has happened:
 
 1. Source merge
 2. Versioned release
-3. Reproducible contract build — `cargo build --target wasm32v1-none --release`
-   (§4.1), then `stellar contract optimize`
+3. Reproducible contract build — `stellar contract build --optimize` (§4.1)
 4. Deployment manifest (recorded addresses/hashes)
 5. Actual contract deployment — real, for three Stellar contracts and two strategy
    adapters today, per [`docs/POC_GUIDE.md`](POC_GUIDE.md) and §10/§13.4
@@ -1591,5 +1646,5 @@ frgmnt_stellar/
 │   ├── ARCHITECTURE.md              ← this document
 │   ├── CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md   full contract spec
 │   └── POC_GUIDE.md                 testnet deployment + demo txs
-└── Cargo.toml                       Rust workspace (soroban-sdk pinned 21.7.1 — §14)
+└── Cargo.toml                       Rust workspace (soroban-sdk pinned 29.0.1 — §14)
 ```

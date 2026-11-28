@@ -351,16 +351,32 @@ workspace (167 tests at time of writing — see §6.1).
 ### Building the Soroban contracts for deployment
 
 ```bash
-# From repo root — builds every Soroban crate
-cargo build --workspace --target wasm32v1-none --release
+# From repo root — builds and optimizes every Soroban crate with a cdylib target
+stellar contract build --optimize
 ```
 
-Use `wasm32v1-none`, not `wasm32-unknown-unknown`. On current Rust,
-`wasm32-unknown-unknown` produces a module the Soroban host rejects at deploy time
-(`"reference-types not enabled: zero byte expected"`); `cargo test` never surfaces this
-because it runs natively, not through the wasm host — only an actual deploy does. See
-[`docs/POC_GUIDE.md` "Build reproducibility"](docs/POC_GUIDE.md#build-reproducibility)
-for the full explanation and the per-contract `stellar contract optimize` commands.
+Two things changed with the `soroban-sdk 29.0.1` upgrade (verified 2026-11-28, both by
+actually hitting the failure/running the real command, not assumed):
+
+1. **A bare `cargo build --workspace --target wasm32v1-none --release` now hard-fails** —
+   `soroban-sdk 29.0.1`'s build script requires `stellar-cli >= 25.2.0` and the
+   environment variables `stellar contract build` sets
+   (`SOROBAN_SDK_BUILD_SYSTEM_SUPPORTS_SPEC_SHAKING_V2`, among others); invoking `cargo`
+   directly now exits with `error: soroban-sdk requires stellar-cli v25.2.0+ to build a
+   contract`. Use `stellar contract build` (optionally `--package <crate>` to build one
+   contract) instead of raw `cargo build` for this target from now on.
+2. **`stellar contract optimize` is itself deprecated** in favor of `stellar contract
+   build --optimize`, which does both steps in one command — the per-contract
+   `stellar contract optimize --wasm ...` invocations below are the older,
+   still-functional-but-deprecated two-step path.
+
+`wasm32v1-none`, not `wasm32-unknown-unknown`, is still the correct target — on current
+Rust, `wasm32-unknown-unknown` produces a module the Soroban host rejects at deploy time
+(`"reference-types not enabled: zero byte expected"`); `cargo test` never surfaces this,
+or the `stellar-cli` version requirement above, because it runs natively, not through
+the wasm host or the `stellar` build wrapper — only an actual build/deploy attempt does.
+See [`docs/POC_GUIDE.md` "Build reproducibility"](docs/POC_GUIDE.md#build-reproducibility)
+for the full explanation.
 
 ### Running EVM (Foundry) tests
 

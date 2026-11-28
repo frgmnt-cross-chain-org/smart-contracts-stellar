@@ -8,10 +8,13 @@ members = [
     "contracts/soroban/allocation-manager",
     "contracts/soroban/xycloans-adapter",
     "contracts/soroban/defindex-adapter",
+    "contracts/soroban/vault-share-token",
+    "contracts/soroban/vault-share-controller",
+    "contracts/soroban/vault-factory",
 ]
 
 [workspace.dependencies]
-soroban-sdk = { version = "21.7.1" }
+soroban-sdk = { version = "29.0.1" }
 
 [profile.release]
 opt-level = "z"

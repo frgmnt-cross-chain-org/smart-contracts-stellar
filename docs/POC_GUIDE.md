@@ -677,18 +677,18 @@ contracts it calls, rather than importing a compiled ABI), so there is no requir
 build order.
 
 ```bash
-# From repo root — builds all seven Soroban crates
-cargo build --workspace --target wasm32v1-none --release
-
-# Optimize each for deployment
-stellar contract optimize --wasm target/wasm32v1-none/release/fusd_token.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/vault_accounting.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/mint_redeem_controller.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/allocation_manager.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/blend_adapter.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/defindex_adapter.wasm
-stellar contract optimize --wasm target/wasm32v1-none/release/xycloans_adapter.wasm
+# From repo root — builds and optimizes every Soroban crate with a cdylib target
+stellar contract build --optimize
 ```
+
+Since the `soroban-sdk 29.0.1` upgrade (2026-11-28), a bare
+`cargo build --workspace --target wasm32v1-none --release` **hard-fails**
+(`error: soroban-sdk requires stellar-cli v25.2.0+ to build a contract` — the SDK's
+build script now requires the `stellar` CLI wrapper's build-metadata env vars, not raw
+`cargo`). `stellar contract build --optimize` replaces the old two-step
+`cargo build ... && stellar contract optimize --wasm ...` per-contract flow with one
+command that builds and optimizes every crate in the workspace — `stellar contract
+optimize` on its own still works but is itself now deprecated in favor of this.
 
 > **`wasm32v1-none`, not `wasm32-unknown-unknown`.** On current Rust (1.94 as of
 > writing), `wasm32-unknown-unknown` — with or without the older
