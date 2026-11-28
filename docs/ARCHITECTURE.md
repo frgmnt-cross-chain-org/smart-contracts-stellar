@@ -1,9 +1,14 @@
 # Frgmnt — Cross-Chain Vault Architecture
 
-> This is the primary architecture reference. For the detailed contract specification of
-> this repository's fUSD reference vault, see
-> [`CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md`](CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md). For the
-> live testnet deployment and demo transactions see [`POC_GUIDE.md`](POC_GUIDE.md).
+> This is the primary architecture reference for Frgmnt's **general-purpose, open
+> cross-chain vault infrastructure** — vault creation, per-vault accounting, NAV-per-share
+> ownership, strategy adapters, and the Stellar/EVM hub-and-spoke transport, independent
+> of any one product built on top of it. The specific case of **fUSD — a cross-chain,
+> yield-generating stablecoin built as this repository's reference vault** — is specified
+> in full in
+> [`CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md`](CROSS_CHAIN_FUSD_TECHNICAL_SPEC.md): its 1:1-peg
+> accounting, its CCTP/Axelar message formats, and its strategy-adapter integration detail.
+> For the live testnet deployment and demo transactions see [`POC_GUIDE.md`](POC_GUIDE.md).
 
 ---
 
